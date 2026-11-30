@@ -1106,3 +1106,107 @@ class EventDAOTest(DatabaseIntegrationClickhouse):
         assert await chart('chart-time', feb_1 - H) == [(feb_1, 1.0)]
         assert await chart('chart-evt') == [(feb_1, 1.0)]
         assert await chart('chart-cost', FUTURE, FUTURE + H) == []
+
+
+class EventDAOCostByEntityTest(DatabaseIntegrationClickhouse):
+    """The cost a key, group or model spent, split by route."""
+
+    KEY = uuid.UUID(int=1)
+    OTHER_KEY = uuid.UUID(int=2)
+    GROUP = uuid.UUID(int=11)
+    JAN_6 = dt.datetime(2025, 1, 6, tzinfo=UTC)
+    JAN_8 = dt.datetime(2025, 1, 8, tzinfo=UTC)
+
+    @override
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.event_dao = EventDAO(cls.db)
+
+    @override
+    async def asyncSetUp(self):
+        def ev(at, event_type, route, key, model, cost, project=PROJECT):
+            return db_mock.get_sample_event(
+                project_uuid=project,
+                event_type=event_type,
+                route_name=route,
+                timestamp=dt.datetime(*at, tzinfo=UTC),
+                api_key_uuid=key,
+                group_uuid=self.GROUP,
+                model_id=model,
+                cost=cost,
+            )
+
+        # Powers of two keep the float sums exact.
+        self.insert(
+            [
+                ev((2025, 1, 6, 10, 30), INPUT, 'route-A', self.KEY, 'gpt-4', 1.0),
+                ev((2025, 1, 6, 10, 45), OUTPUT, 'route-B', self.KEY, 'gpt-4', 2.0),
+                ev((2025, 1, 6, 11, 15), OUTPUT, 'route-A', self.KEY, 'gpt-3.5', 4.0),
+                ev((2025, 1, 7, 9, 0), INPUT, 'route-A', self.OTHER_KEY, 'gpt-4', 8.0),
+                # Not counted: outside the window, not a token event, other project.
+                ev((2025, 1, 9, 9, 0), INPUT, 'route-A', self.KEY, 'gpt-4', 16.0),
+                ev((2025, 1, 6, 10, 50), HIT, 'route-A', self.KEY, 'gpt-4', 32.0),
+                ev(
+                    (2025, 1, 6, 10, 55),
+                    INPUT,
+                    'route-A',
+                    self.KEY,
+                    'gpt-4',
+                    64.0,
+                    project=uuid.UUID(int=99),
+                ),
+            ]
+        )
+
+    async def test_costs_chart_data_by_route(self):
+        async def chart(entity_column, entity_value, granularity, routes=None):
+            res = await self.event_dao.get_costs_chart_data_by_route(
+                PROJECT,
+                entity_column,
+                entity_value,
+                routes,
+                self.JAN_6,
+                self.JAN_8,
+                granularity,
+            )
+            return [(r.bucket, r.group_by_value, r.total_cost) for r in res]
+
+        assert await chart('API_KEY_UUID', str(self.KEY), 'days') == [
+            (self.JAN_6, 'route-A', 5.0),
+            (self.JAN_6, 'route-B', 2.0),
+        ]
+        assert await chart('API_KEY_UUID', str(self.KEY), 'days', ['route-B']) == [
+            (self.JAN_6, 'route-B', 2.0),
+        ]
+        assert await chart('GROUP_UUID', str(self.GROUP), 'days') == [
+            (self.JAN_6, 'route-A', 5.0),
+            (self.JAN_6, 'route-B', 2.0),
+            (self.JAN_6 + D, 'route-A', 8.0),
+        ]
+        assert await chart('MODEL_ID', 'gpt-4', 'hours') == [
+            (self.JAN_6 + 10 * H, 'route-A', 1.0),
+            (self.JAN_6 + 10 * H, 'route-B', 2.0),
+            (self.JAN_6 + D + 9 * H, 'route-A', 8.0),
+        ]
+
+    async def test_cost_breakdown_by_entity(self):
+        async def breakdown(entity_column, entity_value, routes=None):
+            res = await self.event_dao.get_cost_breakdown_by_entity(
+                PROJECT, entity_column, entity_value, self.JAN_6, self.JAN_8, routes
+            )
+            return [(r.route_name, r.total_cost) for r in res]
+
+        assert await breakdown('API_KEY_UUID', str(self.KEY)) == [
+            ('route-A', 5.0),
+            ('route-B', 2.0),
+        ]
+        assert await breakdown('API_KEY_UUID', str(self.KEY), ['route-A']) == [
+            ('route-A', 5.0),
+        ]
+        assert await breakdown('GROUP_UUID', str(self.GROUP)) == [
+            ('route-A', 13.0),
+            ('route-B', 2.0),
+        ]
+        assert await breakdown('MODEL_ID', 'gpt-3.5') == [('route-A', 4.0)]
+        assert await breakdown('API_KEY_UUID', str(uuid.UUID(int=3))) == []

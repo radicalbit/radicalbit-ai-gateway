@@ -217,3 +217,34 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
             )
             is None
         )
+
+    async def test_error_breakdown_counts_errors_by_type(self):
+        def err(route, at, status, error_type):
+            return _event(route, at, status, error_type=error_type)
+
+        self.insert(
+            [
+                _event('route-A', T0),
+                err('route-A', T0 + M, HE, 'RateLimit'),
+                err('route-A', T0 + 2 * M, HE, 'RateLimit'),
+                err('route-A', T0 + 3 * M, UE, 'Timeout'),
+                err('route-B', T0 + 4 * M, HE, 'Timeout'),
+                err('route-B', T0 + 5 * M, UE, 'Auth'),
+                err('route-A', T0 + D, HE, 'RateLimit'),
+            ]
+        )
+
+        async def breakdown(route, _from=T0, _to=T0 + H):
+            res = await self.request_event_dao.get_error_breakdown(
+                PROJECT, route, _from, _to
+            )
+            return [(e.error_type, e.count) for e in res]
+
+        # Most frequent first; equal counts by error type.
+        assert await breakdown(None) == [('RateLimit', 2), ('Timeout', 2), ('Auth', 1)]
+        assert await breakdown('route-A') == [('RateLimit', 2), ('Timeout', 1)]
+        assert await breakdown('route-A', None, None) == [
+            ('RateLimit', 3),
+            ('Timeout', 1),
+        ]
+        assert await breakdown('route-C') == []

@@ -535,27 +535,6 @@ class RequestEventDAO:
             rows = (await session.execute(stmt)).all()
         return Page.create(rows, params, total=total)
 
-    async def get_http_status_by_request_uuids(
-        self,
-        request_uuids: list[str],
-    ) -> dict[str, int]:
-        if not request_uuids:
-            return {}
-
-        T = self.T
-        stmt = (
-            select(
-                T.c['REQUEST_UUID'].label('request_uuid'),
-                T.c['HTTP_STATUS_CODE'].label('http_status_code'),
-            )
-            .select_from(RequestEvent)
-            .where(T.c['REQUEST_UUID'].in_(request_uuids))
-        )
-
-        async with self.db.begin_session() as session:
-            res = (await session.execute(stmt)).all()
-            return {str(row.request_uuid): row.http_status_code for row in res}
-
     async def get_request(
         self, project_uuid: UUID, request_uuid: UUID
     ) -> Row[*tuple[Any, ...]] | None:

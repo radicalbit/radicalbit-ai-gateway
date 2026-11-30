@@ -32,6 +32,7 @@ from radicalbit_ai_gateway.db.models.event import (
     MostExpensiveChartData,
     MostExpensiveRoute,
     RequestStats,
+    RouteCostBreakdown,
     RouteCostData,
     RouteDetailedCostBreakdown,
     TokenChartDataPoint,
@@ -66,6 +67,7 @@ from radicalbit_ai_gateway.models.event_dto import (
     InvocationChartDataDTO,
     LastNEvents,
     LimitEventDetailDTO,
+    ModelCostDTO,
     ModelInvocationDTO,
     RateLimitEventDetailDTO,
     RouteCostDTO,
@@ -1074,6 +1076,39 @@ class EventServiceTest(unittest.IsolatedAsyncioTestCase):
         assert res == CostChartDataDTO(
             granularity='weeks', timestamp=[], data=[], total=0.0
         )
+
+    async def test_get_cost_breakdown_covers_one_bucket(self):
+        jan_8 = dt.datetime(2025, 1, 8, tzinfo=dt.timezone.utc)
+        self.event_dao.get_cost_breakdown_by_entity = AsyncMock(
+            return_value=[
+                RouteCostBreakdown(route_name='route-A', total_cost=1.5),
+                RouteCostBreakdown(route_name='route-B', total_cost=2),
+            ]
+        )
+
+        res = await self.event_service.get_cost_breakdown(
+            project_uuid=self.TEST_PROJECT_UUID,
+            entity_column='MODEL_ID',
+            entity_value='gpt-4',
+            timestamp=int(jan_8.timestamp()),
+            granularity='days',
+            routes=['route-A', 'route-B'],
+            tags=['env=prod'],
+        )
+
+        self.event_dao.get_cost_breakdown_by_entity.assert_awaited_once_with(
+            project_uuid=self.TEST_PROJECT_UUID,
+            entity_column='MODEL_ID',
+            entity_value='gpt-4',
+            _from=jan_8,
+            _to=jan_8 + dt.timedelta(days=1),
+            route_names=['route-A', 'route-B'],
+            tags=['env=prod'],
+        )
+        assert res == [
+            ModelCostDTO(route_name='route-A', cost=1.5),
+            ModelCostDTO(route_name='route-B', cost=2.0),
+        ]
 
     async def test_get_chart_data_multiple_models(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)

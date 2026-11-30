@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.ext.declarative import DeferredReflection
 from sqlalchemy.orm import declarative_base
 
 from radicalbit_ai_gateway.utils.app_config import ClickHouseConfig, get_app_config
@@ -20,10 +19,6 @@ logger = logging.getLogger(get_app_config().log_config.logger_name)
 # client holding one connection, so these bound the HTTP connections too.
 POOL_SIZE = 5
 MAX_OVERFLOW = 10
-
-
-class Reflected(DeferredReflection):
-    __abstract__ = True
 
 
 ClickHouseBaseTable = declarative_base(metadata=MetaData(schema='default'))
@@ -74,13 +69,6 @@ class ClickHouseDatabase:
         self._engine = None
         self._SessionFactory = None
         self._connected = False
-
-    async def init_mappings(self):
-        logger.info('Initiating DB orm mappings')
-        if self._engine is None:
-            raise RuntimeError('Not connected to the DB: call connect() first')
-        async with self._engine.connect() as conn:
-            await conn.run_sync(Reflected.prepare)
 
     def begin_session(self) -> AsyncSession:
         """Open a session, to use with ``async with``."""
