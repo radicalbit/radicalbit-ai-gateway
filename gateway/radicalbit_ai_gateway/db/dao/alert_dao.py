@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func as F, select
+from sqlalchemy import ColumnElement, func as F, select
 
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
+from radicalbit_ai_gateway.db.dao.time_window import add_time_window
 from radicalbit_ai_gateway.db.models.alert import AlertHistoryBucket
 from radicalbit_ai_gateway.db.tables.alert_table import Alert
 from radicalbit_ai_gateway.events.alerts_processor import AlertStatus
@@ -27,7 +29,8 @@ class AlertDAO:
         """
         T = self.T
         bucket_start = F.toStartOfHour(T.c['TIMESTAMP']).label('bucket_start')
-        conditions = [T.c['TIMESTAMP'] >= _from, T.c['TIMESTAMP'] < _to]
+        conditions: list[ColumnElement[Any]] = []
+        add_time_window(conditions, T.c, _from, _to, to_inclusive=False)
         if rule_uuid is not None:
             conditions.append(T.c['RULE_UUID'] == rule_uuid)
 

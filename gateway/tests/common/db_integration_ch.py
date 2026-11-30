@@ -1,6 +1,7 @@
 import atexit
 import functools
 import logging
+from pathlib import Path
 from typing import TypeVar
 import unittest
 
@@ -26,6 +27,32 @@ T = TypeVar('T')
 clickhouse_common.set_setting('dict_parameter_format', 'map')
 
 logger = logging.getLogger(get_app_config().log_config.logger_name)
+
+
+# The migration that creates project_tag and the view that fills it.
+_PROJECT_TAG_MIGRATION = (
+    Path(__file__).resolve().parents[3]
+    / 'clickhouse-migrations'
+    / 'migrations'
+    / '008_add_tags_columns.sql'
+)
+
+
+def _create_project_tag(engine: Engine) -> None:
+    """Create project_tag and its materialized view as migration 008 does.
+
+    The ORM does not declare them: they come from the migrations alone. With
+    the view in place, rows inserted into request_event fill project_tag, as
+    in production.
+    """
+    up = _PROJECT_TAG_MIGRATION.read_text().split('-- +goose Up', 1)[1]
+    up = up.split('-- +goose Down', 1)[0]
+    lines = [line for line in up.splitlines() if not line.strip().startswith('--')]
+    statements = [s.strip() for s in '\n'.join(lines).split(';') if s.strip()]
+    with engine.connect() as conn:
+        for statement in statements:
+            if 'project_tag' in statement:
+                conn.execute(text(statement))
 
 
 @functools.cache
@@ -79,6 +106,7 @@ class DatabaseIntegrationClickhouse(unittest.IsolatedAsyncioTestCase):
         )
         if cls.create_orm_schema:
             ClickHouseBaseTable.metadata.create_all(cls.sync_engine)
+            _create_project_tag(cls.sync_engine)
 
     @override
     async def asyncTearDown(self) -> None:
@@ -116,4 +144,5 @@ class DatabaseIntegrationClickhouse(unittest.IsolatedAsyncioTestCase):
             session.execute(text(f'TRUNCATE TABLE {RequestEvent.__tablename__}'))
             session.execute(text(f'TRUNCATE TABLE {OtelTraces.__tablename__}'))
             session.execute(text(f'TRUNCATE TABLE {Alert.__tablename__}'))
+            session.execute(text('TRUNCATE TABLE IF EXISTS project_tag'))
             session.commit()

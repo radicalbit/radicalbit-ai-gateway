@@ -9,6 +9,7 @@ from sqlalchemy.sql import ColumnElement
 
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
 from radicalbit_ai_gateway.db.dao.tags_filter import add_tags_filter
+from radicalbit_ai_gateway.db.dao.time_window import add_time_window
 from radicalbit_ai_gateway.db.models.event import (
     CostChartDataPoint,
     CostData,
@@ -288,10 +289,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(self.T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(self.T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(self.T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         return conditions
 
     def _add_tags_filter(
@@ -306,14 +304,10 @@ class EventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> Counters:
-        T = self.T
         conditions = []
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = select(*self._get_metric_columns()).where(*conditions).select_from(Event)
         async with self.db.begin_session() as session:
             res = (await session.execute(stmt)).first()
@@ -334,10 +328,7 @@ class EventDAO:
         conditions = [T.c['ROUTE_NAME'].in_(route_names)]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         return conditions
 
     async def get_counters_of_routes(
@@ -446,10 +437,7 @@ class EventDAO:
         conditions = [T.c['EVENT_TYPE'].in_(event_types)]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = (
             select(T.c['EVENT_TYPE'], self._latest_event())
             .where(*conditions)
@@ -537,10 +525,7 @@ class EventDAO:
             conditions.append(T.c['ROUTE_NAME'] == route_name)
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = (
             select(
                 T.c['ROUTING_SELECTED_MODEL_ID'].label('model_id'),
@@ -571,10 +556,7 @@ class EventDAO:
         conditions = [T.c['EVENT_TYPE'].in_(self._token_metric_types)]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = (
             select(
                 T.c['EVENT_TYPE'].label('event_type'),
@@ -735,10 +717,7 @@ class EventDAO:
         ]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         subquery_stmt = (select(*inner_cols).where(and_(*conditions))).subquery()
 
@@ -805,10 +784,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = (
             select(
                 bucket_expr.label('bucket'),
@@ -856,10 +832,7 @@ class EventDAO:
             conditions.append(F.cast(T.c[entity_column], String) == entity_value)
         else:
             conditions.append(T.c[entity_column] == entity_value)
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         route_col = T.c['ROUTE_NAME']
         stmt = (
             select(
@@ -893,9 +866,8 @@ class EventDAO:
         FIELD_NAMES = ['route_name', 'total_cost']
         conditions = [
             T.c['EVENT_TYPE'].in_(['INPUT_TOKEN_PROCESSED', 'OUTPUT_TOKEN_PROCESSED']),
-            T.c['TIMESTAMP'] >= _from,
-            T.c['TIMESTAMP'] <= _to,
         ]
+        add_time_window(conditions, T.c, _from, _to)
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
         if entity_column in ('API_KEY_UUID', 'GROUP_UUID'):
@@ -947,10 +919,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         if include_models:
             group_by_column = T.c['MODEL_ID'].label('model_id')
@@ -1089,14 +1058,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(
-                T.c['TIMESTAMP'] >= _from,
-            )
-        if _to is not None:
-            conditions.append(
-                T.c['TIMESTAMP'] <= _to,
-            )
+        add_time_window(conditions, self.T.c, _from, _to)
         columns = [
             F.sumIf(T.c['COST'], T.c['EVENT_TYPE'] == 'INPUT_TOKEN_PROCESSED').label(
                 'input_cost'
@@ -1179,10 +1141,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         stmt = (
             select(
@@ -1261,14 +1220,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(
-                T.c['TIMESTAMP'] >= _from,
-            )
-        if _to is not None:
-            conditions.append(
-                T.c['TIMESTAMP'] <= _to,
-            )
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = select(*columns).where(*conditions)
         async with self.db.begin_session() as session:
             res = (await session.execute(stmt)).first()
@@ -1288,10 +1240,7 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         stmt = (
             select(*self._get_detailed_cost_breakdown_columns())
@@ -1313,10 +1262,7 @@ class EventDAO:
         conditions = []
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         columns = [
             T.c['ROUTE_NAME'].label('route_name'),
@@ -1477,10 +1423,7 @@ class EventDAO:
         conditions = [T.c['EVENT_TYPE'].in_([*self._token_metric_types, 'CACHE_HIT'])]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
         stmt = (
             select(*columns)
             .where(*conditions)
@@ -1536,10 +1479,7 @@ class EventDAO:
         ]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from is not None:
-            conditions.append(self.T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(self.T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         route_stmt = (
             select(
@@ -1584,10 +1524,7 @@ class EventDAO:
         ]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
-        if _from is not None:
-            conditions.append(T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
         stmt = (
             select(
