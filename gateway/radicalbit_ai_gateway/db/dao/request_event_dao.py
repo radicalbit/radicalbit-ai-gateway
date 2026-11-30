@@ -9,6 +9,7 @@ from sqlalchemy import ColumnElement, Float, Row, desc, func as F, select
 
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
 from radicalbit_ai_gateway.db.dao.tags_filter import add_tags_filter
+from radicalbit_ai_gateway.db.dao.time_window import add_time_window
 from radicalbit_ai_gateway.db.models.event import (
     ErrorDetail,
     ErrorRequestChartDataPoint,
@@ -17,6 +18,7 @@ from radicalbit_ai_gateway.db.models.event import (
     RequestGroupedChartDataPoint,
     RequestStats,
 )
+from radicalbit_ai_gateway.db.tables.project_tag_table import project_tag
 from radicalbit_ai_gateway.db.tables.request_event_table import RequestEvent
 from radicalbit_ai_gateway.models.request_event_type import RequestStatus, RequestType
 from radicalbit_ai_gateway.utils.chart_utils import (
@@ -99,10 +101,7 @@ class RequestEventDAO:
         if route_name is not None:
             conditions.append(self.T.c['ROUTE_NAME'] == route_name)
         conditions.append(self.T.c['PROJECT_UUID'] == str(project_uuid))
-        if _from is not None:
-            conditions.append(self.T.c['TIMESTAMP'] >= _from)
-        if _to is not None:
-            conditions.append(self.T.c['TIMESTAMP'] <= _to)
+        add_time_window(conditions, self.T.c, _from, _to)
 
     def _add_tags_filter(
         self, conditions: list[ColumnElement[Any]], tags: list[str] | None
@@ -517,15 +516,18 @@ class RequestEventDAO:
 
         # The page is read from its own hours only: without the bound,
         # ClickHouse sorts every matching request to return fifty of them.
+        page_conditions = list(conditions)
+        add_time_window(
+            page_conditions,
+            T.c,
+            datetime.fromtimestamp(window.oldest, UTC),
+            datetime.fromtimestamp(window.newest, UTC) + _PAGE_BUCKET,
+            to_inclusive=False,
+        )
         stmt = (
             select(*self._request_columns())
             .select_from(RequestEvent)
-            .where(
-                *conditions,
-                T.c['TIMESTAMP'] >= datetime.fromtimestamp(window.oldest, UTC),
-                T.c['TIMESTAMP']
-                < datetime.fromtimestamp(window.newest, UTC) + _PAGE_BUCKET,
-            )
+            .where(*page_conditions)
             # REQUEST_UUID breaks ties so pages never overlap.
             .order_by(T.c['TIMESTAMP'].desc(), T.c['REQUEST_UUID'].desc())
             .limit(params.size)
@@ -557,12 +559,18 @@ class RequestEventDAO:
             return (await session.execute(stmt)).first()
 
     async def get_distinct_tags(self, project_uuid: UUID) -> list[str]:
-        T = self.T
-        tag = F.arrayJoin(T.c['TAGS'])
+        """Return the project's distinct ``key=value`` tags, sorted.
+
+        Read from project_tag, which a materialized view fills from every
+        request_event insert: the same tags as the TAGS of the project's
+        requests, without reading them all. A tag splits into key and value
+        exactly, since neither may contain '='.
+        """
+        PT = project_tag.c
         stmt = (
-            select(F.distinct(tag))
-            .select_from(RequestEvent)
-            .where(T.c['PROJECT_UUID'] == str(project_uuid))
+            select(F.concat(PT['TAG_KEY'], '=', PT['TAG_VALUE']))
+            .distinct()
+            .where(PT['PROJECT_UUID'] == str(project_uuid))
         )
         async with self.db.begin_session() as session:
             return sorted(row[0] for row in (await session.execute(stmt)).fetchall())
@@ -570,17 +578,12 @@ class RequestEventDAO:
     async def get_distinct_tag_values(
         self, project_uuid: UUID, tag_key: str
     ) -> list[str]:
-        T = self.T
-        prefix = f'{tag_key}='
-        tags_sq = (
-            select(F.arrayJoin(T.c['TAGS']).label('tag'))
-            .select_from(RequestEvent)
-            .where(T.c['PROJECT_UUID'] == str(project_uuid))
-            .subquery()
-        )
-        tag = tags_sq.c['tag']
-        stmt = select(F.distinct(F.substring(tag, F.length(prefix) + 1))).where(
-            F.startsWith(tag, prefix)
+        """Return the distinct values the project's tags take for `tag_key`, sorted."""
+        PT = project_tag.c
+        stmt = (
+            select(PT['TAG_VALUE'])
+            .distinct()
+            .where(PT['PROJECT_UUID'] == str(project_uuid), PT['TAG_KEY'] == tag_key)
         )
         async with self.db.begin_session() as session:
             return sorted(row[0] for row in (await session.execute(stmt)).fetchall())
