@@ -13,7 +13,6 @@ from typing_extensions import override
 
 from tests.common.db_integration_ch import DatabaseIntegrationClickhouse
 from tests.common.db_mock import get_sample_event, get_sample_request_event
-from tests.common.worker import in_worker
 
 from radicalbit_ai_gateway.db.dao.event_dao import EventDAO
 from radicalbit_ai_gateway.db.dao.request_event_dao import RequestEventDAO
@@ -67,7 +66,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
             request_event_dao=RequestEventDAO(cls.db),
         )
 
-    def test_costs_chart_buckets_events_in_the_user_timezone(self):
+    async def test_costs_chart_buckets_events_in_the_user_timezone(self):
         """Every event inside the user's local range lands in a bucket.
 
         Each case pairs (UTC timestamp, cost) events with a local-time range;
@@ -137,8 +136,8 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
                     [_token_event(route_name, ts, 'INPUT', 1000, c) for ts, c in events]
                 )
 
-                result = in_worker(self.event_service.get_costs_chart_data)(
-                    None,
+                result = await self.event_service.get_costs_chart_data(
+                    PROJECT,
                     route_names=[route_name],
                     _from=_iso(_from),
                     _to=_iso(_to),
@@ -152,7 +151,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
                 assert sum(result.data[0].data) == pytest.approx(expected)
                 assert result.total == pytest.approx(expected)
 
-    def test_token_chart_buckets_events_in_the_user_timezone(self):
+    async def test_token_chart_buckets_events_in_the_user_timezone(self):
         cases: list[
             tuple[Granularity, list[tuple[dt.datetime, str, int]], str, str]
         ] = [
@@ -209,7 +208,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
                     [_token_event(route_name, ts, kind, v) for ts, kind, v in events]
                 )
 
-                result = self.event_service.get_token_chart_data(
+                result = await self.event_service.get_token_chart_data(
                     PROJECT,
                     route_names=[route_name],
                     _from=_iso(_from),
@@ -226,8 +225,8 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
                     )
                 assert result.total == sum(v for _, _, v in events)
 
-    def test_token_chart_empty_result(self):
-        result = self.event_service.get_token_chart_data(
+    async def test_token_chart_empty_result(self):
+        result = await self.event_service.get_token_chart_data(
             PROJECT,
             route_names=['test-route-tokens-empty'],
             _from=_iso('2026-01-01T00:00:00+01:00'),
@@ -240,7 +239,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
         assert result.timestamp == []
         assert result.data == []
 
-    def test_monthly_buckets_no_skipped_months_gmt_plus_2(self):
+    async def test_monthly_buckets_no_skipped_months_gmt_plus_2(self):
         """Test monthly buckets progression with GMT+02:00 timezone.
 
         This test reproduces the specific bug where month advancement would skip
@@ -281,7 +280,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
         _from = dt.datetime.fromisoformat('2024-01-01T00:00:00+02:00')
         _to = dt.datetime.fromisoformat('2025-01-01T00:00:00+02:00')
 
-        result = self.event_service.get_token_chart_data(
+        result = await self.event_service.get_token_chart_data(
             PROJECT,
             route_names=[route_name],
             _from=_from,
@@ -355,7 +354,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
             f'November should immediately follow October, got indices {october_idx} -> {november_idx}'
         )
 
-    def test_request_chart_buckets_events_in_the_user_timezone(self):
+    async def test_request_chart_buckets_events_in_the_user_timezone(self):
         cases: list[tuple[Granularity, list[dt.datetime], str, str]] = [
             (
                 'days',
@@ -402,7 +401,7 @@ class TestChartTimezoneIntegration(DatabaseIntegrationClickhouse):
                     ]
                 )
 
-                result = self.request_event_service.get_request_chart_data(
+                result = await self.request_event_service.get_request_chart_data(
                     PROJECT,
                     route_name=route_name,
                     _from=_iso(_from),

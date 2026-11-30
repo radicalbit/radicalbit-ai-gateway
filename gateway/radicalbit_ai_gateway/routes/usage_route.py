@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi_pagination import Page, Params
 
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.models.event_dto import UsageCostsDTO
 from radicalbit_ai_gateway.models.mcp_usage_dto import McpKeyUsageDTO
 from radicalbit_ai_gateway.services.event_service import EventService
@@ -29,7 +28,7 @@ class UsageRoute:
             response_model=UsageCostsDTO,
             response_model_exclude_none=True,
         )
-        def get_usage_costs(
+        async def get_usage_costs(
             project_uuid: UUID,
             request: Request,
             _from: Annotated[int | None, Query()] = None,
@@ -37,11 +36,11 @@ class UsageRoute:
             _with_saved_tokens: bool = Query(False),
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 return UsageCostsDTO(total=0.0, routes=[])
-            return event_service.get_all_routes_costs(
+            return await event_service.get_all_routes_costs(
                 project_uuid=project_uuid,
                 config=project_entry.config,
                 _from=datetime.fromtimestamp(_from, timezone.utc) if _from else None,
@@ -56,7 +55,7 @@ class UsageRoute:
             response_model=Page[McpKeyUsageDTO],
             response_model_exclude_none=True,
         )
-        def get_mcp_key_usage(
+        async def get_mcp_key_usage(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
@@ -65,8 +64,8 @@ class UsageRoute:
             _limit: Annotated[int, Query(ge=1, le=100)] = 50,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return mcp_usage_service.get_mcp_key_usage(
+            await project_service.validate_exists(project_uuid)
+            return await mcp_usage_service.get_mcp_key_usage(
                 project_uuid=project_uuid,
                 route_names=routes,
                 _from=datetime.fromtimestamp(_from, timezone.utc) if _from else None,

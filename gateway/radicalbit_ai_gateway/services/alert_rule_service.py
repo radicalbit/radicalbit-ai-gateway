@@ -301,10 +301,10 @@ class AlertRuleService:
             )
         return await self._to_out(rule)
 
-    def get_history(
+    async def get_history(
         self, _from: datetime | None = None, _to: datetime | None = None
     ) -> list[AlertHistoryBucketOut]:
-        return self._history(_from, _to)
+        return await self._history(_from, _to)
 
     async def get_rule_history(
         self,
@@ -314,9 +314,9 @@ class AlertRuleService:
     ) -> list[AlertHistoryBucketOut]:
         if not await self.alert_rule_dao.get_by_uuid(rule_uuid):
             raise AlertRuleNotFoundError(f'Alert rule with UUID {rule_uuid} not found')
-        return self._history(_from, _to, rule_uuid)
+        return await self._history(_from, _to, rule_uuid)
 
-    def _history(
+    async def _history(
         self,
         _from: datetime | None,
         _to: datetime | None,
@@ -332,7 +332,9 @@ class AlertRuleService:
             _to = current_hour + timedelta(hours=1)
         if _from is None:
             _from = _to - _HISTORY_WINDOW
-        buckets = self.alert_dao.get_history(_from=_from, _to=_to, rule_uuid=rule_uuid)
+        buckets = await self.alert_dao.get_history(
+            _from=_from, _to=_to, rule_uuid=rule_uuid
+        )
         return [AlertHistoryBucketOut.model_validate(b) for b in buckets]
 
     async def get_alertable_events_for_credential(

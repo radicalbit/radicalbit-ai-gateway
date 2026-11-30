@@ -32,7 +32,7 @@ class FakeAlertDAO:
     def __init__(self):
         self.calls = []
 
-    def get_history(self, _from, _to, rule_uuid=None):
+    async def get_history(self, _from, _to, rule_uuid=None):
         self.calls.append((_from, _to, rule_uuid))
         return [BUCKET]
 
@@ -59,10 +59,10 @@ def service(alert_dao):
     )
 
 
-def test_history_defaults_to_the_last_48_whole_hours_including_the_current_one(
+async def test_history_defaults_to_the_last_48_whole_hours_including_the_current_one(
     service, alert_dao
 ):
-    service.get_history()
+    await service.get_history()
 
     assert alert_dao.calls == [
         (
@@ -73,17 +73,17 @@ def test_history_defaults_to_the_last_48_whole_hours_including_the_current_one(
     ]
 
 
-def test_history_uses_the_range_it_is_given(service, alert_dao):
+async def test_history_uses_the_range_it_is_given(service, alert_dao):
     _from = datetime(2025, 1, 1, tzinfo=UTC)
     _to = datetime(2025, 1, 2, tzinfo=UTC)
 
-    service.get_history(_from=_from, _to=_to)
+    await service.get_history(_from=_from, _to=_to)
 
     assert alert_dao.calls == [(_from, _to, None)]
 
 
-def test_history_returns_the_buckets_in_camel_case(service):
-    [out] = service.get_history()
+async def test_history_returns_the_buckets_in_camel_case(service):
+    [out] = await service.get_history()
 
     assert out.model_dump(by_alias=True, mode='json') == {
         'ruleUuid': str(KNOWN_RULE),
@@ -107,7 +107,7 @@ async def test_rule_history_of_an_unknown_rule_is_not_found(service, alert_dao):
     assert alert_dao.calls == []
 
 
-def test_history_is_empty_without_an_alert_store():
+async def test_history_is_empty_without_an_alert_store():
     service = AlertRuleService(alert_rule_dao=fake_alert_rule_dao(), clock=lambda: NOW)
 
-    assert service.get_history() == []
+    assert await service.get_history() == []

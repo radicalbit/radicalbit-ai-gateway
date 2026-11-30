@@ -203,7 +203,7 @@ class RequestsService:
         self.event_dao = event_dao
         self.otel_traces_dao = otel_traces_dao
 
-    def get_requests(
+    async def get_requests(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -222,7 +222,7 @@ class RequestsService:
         """
         if _from is None:
             _from = (_to or datetime.now(timezone.utc)) - DEFAULT_REQUESTS_WINDOW
-        requests_page = self.request_event_dao.get_requests_paginated(
+        requests_page = await self.request_event_dao.get_requests_paginated(
             project_uuid,
             route_names,
             group_uuids,
@@ -239,10 +239,10 @@ class RequestsService:
 
         request_uuids = [str(row.request_uuid) for row in rows]
         date_from, date_to = _events_date_range([row.date for row in rows])
-        summaries = self.event_dao.get_request_summaries(
+        summaries = await self.event_dao.get_request_summaries(
             project_uuid, request_uuids, date_from, date_to
         )
-        trace_ids = self.otel_traces_dao.get_trace_ids_by_request_uuids(
+        trace_ids = await self.otel_traces_dao.get_trace_ids_by_request_uuids(
             project_uuid, request_uuids, date_from, date_to
         )
 
@@ -260,18 +260,20 @@ class RequestsService:
             )
         return Page[RequestDTO].create(items, params, total=requests_page.total)
 
-    def get_request(self, project_uuid: UUID, request_uuid: UUID) -> RequestDetailDTO:
+    async def get_request(
+        self, project_uuid: UUID, request_uuid: UUID
+    ) -> RequestDetailDTO:
         """One request by its UUID, traced or not."""
-        row = self.request_event_dao.get_request(project_uuid, request_uuid)
+        row = await self.request_event_dao.get_request(project_uuid, request_uuid)
         if row is None:
             raise GatewayNotFoundError(f"Request '{request_uuid}' not found")
 
         key = str(row.request_uuid)
         date_from, date_to = _events_date_range([row.date])
-        trace_ids = self.otel_traces_dao.get_trace_ids_by_request_uuids(
+        trace_ids = await self.otel_traces_dao.get_trace_ids_by_request_uuids(
             project_uuid, [key], date_from, date_to
         )
-        events = self.event_dao.get_request_events(
+        events = await self.event_dao.get_request_events(
             project_uuid, row.request_uuid, date_from, date_to
         )
         # Same totals as the request's row in the list, by the same rule,

@@ -1,8 +1,7 @@
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 import logging
-from time import sleep
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -136,18 +135,18 @@ class DashboardRoute:
             response_model=EventsDTO,
             response_model_exclude_none=True,
         )
-        def get_route_total_metrics(
+        async def get_route_total_metrics(
             project_uuid: UUID,
             request: Request,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 return EventsDTO(request_error_percentage=0.0)
-            return event_service.get_total_counter(
+            return await event_service.get_total_counter(
                 project_uuid=project_uuid,
                 config=project_entry.config,
                 _from=datetime.fromtimestamp(_from) if _from else None,
@@ -161,7 +160,7 @@ class DashboardRoute:
             response_model=list[GatewayRouteOut],
             response_model_exclude_none=True,
         )
-        def get_all_routes_config_with_metrics(
+        async def get_all_routes_config_with_metrics(
             project_uuid: UUID,
             request: Request,
             _from: Annotated[int | None, Query()] = None,
@@ -169,11 +168,11 @@ class DashboardRoute:
             include_groups: bool = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 return []
-            return event_service.get_total_counter_per_route(
+            return await event_service.get_total_counter_per_route(
                 project_uuid=project_uuid,
                 project_name=project.name,
                 config=project_entry.config,
@@ -189,7 +188,7 @@ class DashboardRoute:
             response_model=GatewayRouteOut,
             response_model_exclude_none=True,
         )
-        def get_route_config_with_metrics_by_name(
+        async def get_route_config_with_metrics_by_name(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -198,7 +197,7 @@ class DashboardRoute:
             include_groups: bool = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -208,7 +207,7 @@ class DashboardRoute:
                 raise GatewayNotFoundError(
                     f'Route {route_name} not found in project {project.name}'
                 )
-            return event_service.get_counter_per_route(
+            return await event_service.get_counter_per_route(
                 project_uuid=project_uuid,
                 project_name=project.name,
                 config=project_entry.config,
@@ -225,7 +224,7 @@ class DashboardRoute:
             response_model=LastNEvents,
             response_model_exclude_none=True,
         )
-        def get_n_last_events(
+        async def get_n_last_events(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -234,7 +233,7 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -244,7 +243,7 @@ class DashboardRoute:
                 raise GatewayNotFoundError(
                     f'Route {route_name} not found in project {project.name}'
                 )
-            return event_service.get_latest_n_per_event_type(
+            return await event_service.get_latest_n_per_event_type(
                 project_uuid=project_uuid,
                 config=project_entry.config,
                 route_name=route_name,
@@ -260,7 +259,7 @@ class DashboardRoute:
             response_model=CostChartDataDTO,
             response_model_exclude_none=True,
         )
-        def get_costs_chart_data(
+        async def get_costs_chart_data(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -269,7 +268,7 @@ class DashboardRoute:
             group_by: Literal['keys', 'groups', 'models'] = Query(),
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -279,7 +278,7 @@ class DashboardRoute:
                 raise GatewayNotFoundError(
                     f'Route {route_name} not found in project {project.name}'
                 )
-            return event_service.get_costs_chart_data(
+            return await event_service.get_costs_chart_data(
                 project_uuid=project_uuid,
                 route_names=[route_name],
                 _from=_from,
@@ -294,7 +293,7 @@ class DashboardRoute:
             response_model=CostDataDTO,
             response_model_exclude_none=True,
         )
-        def get_chart_data_with_cache(
+        async def get_chart_data_with_cache(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -303,7 +302,7 @@ class DashboardRoute:
             _with_saved_tokens: bool = Query(False),
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry: object = request.app.state.project_configs.get(project.name)
             if not isinstance(project_entry, ProjectEntry):
                 raise GatewayNotFoundError(
@@ -313,7 +312,7 @@ class DashboardRoute:
                 raise GatewayNotFoundError(
                     f'Route {route_name} not found in project {project.name}'
                 )
-            return event_service.get_summary_costs(
+            return await event_service.get_summary_costs(
                 project_uuid=project_uuid,
                 config=project_entry.config,
                 route_names=[route_name],
@@ -329,7 +328,7 @@ class DashboardRoute:
             response_model=TokenChartDataDTO,
             response_model_exclude_none=True,
         )
-        def get_token_chart_data(
+        async def get_token_chart_data(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -337,7 +336,7 @@ class DashboardRoute:
             _to: Annotated[datetime | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -348,7 +347,7 @@ class DashboardRoute:
                     f'Route {route_name} not found in project {project.name}'
                 )
             granularity = determine_granularity(_from, _to)
-            return event_service.get_token_chart_data(
+            return await event_service.get_token_chart_data(
                 project_uuid=project_uuid,
                 route_names=[route_name],
                 _from=_from,
@@ -362,7 +361,7 @@ class DashboardRoute:
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_tokens(
+        async def stream_tokens(
             project_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
             _gte: Annotated[
@@ -375,12 +374,12 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
                 granularity = determine_granularity(from_datetime, to_datetime)
-                result = event_service.get_token_chart_data(
+                result = await event_service.get_token_chart_data(
                     project_uuid=project_uuid,
                     route_names=routes,
                     _from=from_datetime,
@@ -389,7 +388,7 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/{route_name}/requests/chart',
@@ -397,7 +396,7 @@ class DashboardRoute:
             response_model=RequestChartDataDTO | RequestGroupedChartDataDTO,
             response_model_exclude_none=True,
         )
-        def get_request_chart_data(
+        async def get_request_chart_data(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -406,7 +405,7 @@ class DashboardRoute:
             show_errors: Annotated[bool, Query()] = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -418,7 +417,7 @@ class DashboardRoute:
                 )
             granularity = determine_granularity(_from, _to)
             if show_errors:
-                return request_event_service.get_request_grouped_chart_data(
+                return await request_event_service.get_request_grouped_chart_data(
                     project_uuid=project_uuid,
                     route_name=route_name,
                     _from=_from,
@@ -426,7 +425,7 @@ class DashboardRoute:
                     granularity=granularity,
                     tags=tags,
                 )
-            return request_event_service.get_request_chart_data(
+            return await request_event_service.get_request_chart_data(
                 project_uuid=project_uuid,
                 route_name=route_name,
                 _from=_from,
@@ -441,7 +440,7 @@ class DashboardRoute:
             response_model=InvocationChartDataDTO,
             response_model_exclude_none=True,
         )
-        def get_invocation_chart_data(
+        async def get_invocation_chart_data(
             project_uuid: UUID,
             route_name: str,
             request: Request,
@@ -450,7 +449,7 @@ class DashboardRoute:
             include_models: Annotated[bool, Query()] = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -461,7 +460,7 @@ class DashboardRoute:
                     f'Route {route_name} not found in project {project.name}'
                 )
             granularity = determine_granularity(_from, _to)
-            return event_service.get_invocation_chart_data(
+            return await event_service.get_invocation_chart_data(
                 project_uuid=project_uuid,
                 route_names=[route_name],
                 _from=_from,
@@ -523,7 +522,7 @@ class DashboardRoute:
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_invocations(
+        async def stream_invocations(
             project_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
             _gte: Annotated[
@@ -537,12 +536,12 @@ class DashboardRoute:
             include_models: Annotated[bool, Query()] = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
                 granularity = determine_granularity(from_datetime, to_datetime)
-                result = event_service.get_invocation_chart_data(
+                result = await event_service.get_invocation_chart_data(
                     project_uuid=project_uuid,
                     route_names=routes,
                     _from=from_datetime,
@@ -552,14 +551,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/most-requested/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_most_requested_route(
+        async def stream_most_requested_route(
             project_uuid: UUID,
             request: Request,
             _gte: Annotated[
@@ -572,8 +571,8 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[MostRequestedRouteDTO | dict[str, Any]]:
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+        ) -> AsyncIterator[MostRequestedRouteDTO | dict[str, Any]]:
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -581,7 +580,7 @@ class DashboardRoute:
                 )
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = request_event_service.get_most_requested_route(
+                result = await request_event_service.get_most_requested_route(
                     project_uuid=project_uuid,
                     config=project_entry.config,
                     _from=from_datetime,
@@ -589,14 +588,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result if result is not None else {}
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/most-requested-error/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_most_requested_error_route(
+        async def stream_most_requested_error_route(
             project_uuid: UUID,
             request: Request,
             _gte: Annotated[
@@ -609,8 +608,8 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[MostRequestedErrorRouteDTO | dict[str, Any]]:
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+        ) -> AsyncIterator[MostRequestedErrorRouteDTO | dict[str, Any]]:
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -618,7 +617,7 @@ class DashboardRoute:
                 )
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = request_event_service.get_most_requested_error_route(
+                result = await request_event_service.get_most_requested_error_route(
                     project_uuid=project_uuid,
                     config=project_entry.config,
                     _from=from_datetime,
@@ -626,14 +625,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result if result is not None else {}
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/costs/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_costs_chart(
+        async def stream_costs_chart(
             project_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
             _gte: Annotated[
@@ -647,11 +646,11 @@ class DashboardRoute:
             group_by: Literal['keys', 'groups', 'models'] = Query(),
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_costs_chart_data(
+                result = await event_service.get_costs_chart_data(
                     project_uuid=project_uuid,
                     route_names=routes,
                     _from=from_datetime,
@@ -660,14 +659,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/costs/key/{key_uuid}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_costs_chart_by_key(
+        async def stream_costs_chart_by_key(
             project_uuid: UUID,
             key_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -681,11 +680,11 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_costs_chart_data_by_route(
+                result = await event_service.get_costs_chart_data_by_route(
                     project_uuid=project_uuid,
                     entity_column='API_KEY_UUID',
                     entity_value=str(key_uuid),
@@ -695,14 +694,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/costs/group/{group_uuid}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_costs_chart_by_group(
+        async def stream_costs_chart_by_group(
             project_uuid: UUID,
             group_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -716,11 +715,11 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_costs_chart_data_by_route(
+                result = await event_service.get_costs_chart_data_by_route(
                     project_uuid=project_uuid,
                     entity_column='GROUP_UUID',
                     entity_value=str(group_uuid),
@@ -730,14 +729,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/costs/model/{model_id}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_costs_chart_by_model(
+        async def stream_costs_chart_by_model(
             project_uuid: UUID,
             model_id: str,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -751,11 +750,11 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            run_from_worker(project_service.validate_exists, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            await project_service.validate_exists(project_uuid)
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_costs_chart_data_by_route(
+                result = await event_service.get_costs_chart_data_by_route(
                     project_uuid=project_uuid,
                     entity_column='MODEL_ID',
                     entity_value=model_id,
@@ -765,14 +764,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/costs/model/{model_id}/breakdown',
             status_code=200,
             response_model=list[ModelCostDTO],
         )
-        def get_cost_breakdown_by_model(
+        async def get_cost_breakdown_by_model(
             project_uuid: UUID,
             model_id: str,
             timestamp: int,
@@ -780,8 +779,8 @@ class DashboardRoute:
             routes: Annotated[list[str] | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ) -> list[ModelCostDTO]:
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return event_service.get_cost_breakdown(
+            await project_service.validate_exists(project_uuid)
+            return await event_service.get_cost_breakdown(
                 project_uuid=project_uuid,
                 entity_column='MODEL_ID',
                 entity_value=model_id,
@@ -796,7 +795,7 @@ class DashboardRoute:
             status_code=200,
             response_model=list[ModelCostDTO],
         )
-        def get_cost_breakdown_by_key(
+        async def get_cost_breakdown_by_key(
             project_uuid: UUID,
             key_uuid: UUID,
             timestamp: int,
@@ -804,8 +803,8 @@ class DashboardRoute:
             routes: Annotated[list[str] | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ) -> list[ModelCostDTO]:
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return event_service.get_cost_breakdown(
+            await project_service.validate_exists(project_uuid)
+            return await event_service.get_cost_breakdown(
                 project_uuid=project_uuid,
                 entity_column='API_KEY_UUID',
                 entity_value=str(key_uuid),
@@ -820,7 +819,7 @@ class DashboardRoute:
             status_code=200,
             response_model=list[ModelCostDTO],
         )
-        def get_cost_breakdown_by_group(
+        async def get_cost_breakdown_by_group(
             project_uuid: UUID,
             group_uuid: UUID,
             timestamp: int,
@@ -828,8 +827,8 @@ class DashboardRoute:
             routes: Annotated[list[str] | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ) -> list[ModelCostDTO]:
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return event_service.get_cost_breakdown(
+            await project_service.validate_exists(project_uuid)
+            return await event_service.get_cost_breakdown(
                 project_uuid=project_uuid,
                 entity_column='GROUP_UUID',
                 entity_value=str(group_uuid),
@@ -844,7 +843,7 @@ class DashboardRoute:
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_costs_summary(
+        async def stream_costs_summary(
             project_uuid: UUID,
             request: Request,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -859,8 +858,8 @@ class DashboardRoute:
             _with_saved_tokens: bool = Query(False),
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[dict[str, Any]]:
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+        ) -> AsyncIterator[dict[str, Any]]:
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -868,7 +867,7 @@ class DashboardRoute:
                 )
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_summary_costs(
+                result = await event_service.get_summary_costs(
                     project_uuid=project_uuid,
                     config=project_entry.config,
                     route_names=routes,
@@ -878,14 +877,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(exclude_none=True, by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/most-expensive/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_most_expensive_route(
+        async def stream_most_expensive_route(
             project_uuid: UUID,
             request: Request,
             _gte: Annotated[
@@ -898,8 +897,8 @@ class DashboardRoute:
             _to: Annotated[int | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
-        ) -> Iterator[MostExpensiveRouteDTO | dict[str, Any]]:
-            project = run_from_worker(project_service.get_by_uuid, project_uuid)
+        ) -> AsyncIterator[MostExpensiveRouteDTO | dict[str, Any]]:
+            project = await project_service.get_by_uuid(project_uuid)
             project_entry = request.app.state.project_configs.get(project.name)
             if not project_entry:
                 raise GatewayNotFoundError(
@@ -907,7 +906,7 @@ class DashboardRoute:
                 )
             while True:
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = event_service.get_most_expensive_route(
+                result = await event_service.get_most_expensive_route(
                     project_uuid=project_uuid,
                     config=project_entry.config,
                     _from=from_datetime,
@@ -915,14 +914,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result if result is not None else {}
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/mcp/servers/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_mcp_servers_chart(
+        async def stream_mcp_servers_chart(
             project_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
             _gte: Annotated[
@@ -937,11 +936,11 @@ class DashboardRoute:
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
             __: None = Depends(validate_project_exists),
-        ) -> Iterator[dict[str, Any]]:
+        ) -> AsyncIterator[dict[str, Any]]:
             while True:
                 # Recomputed every tick, so a rolling look-back really rolls.
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = mcp_usage_service.get_mcp_server_chart_data(
+                result = await mcp_usage_service.get_mcp_server_chart_data(
                     project_uuid=project_uuid,
                     route_names=routes,
                     _from=from_datetime,
@@ -950,9 +949,9 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
-        def mcp_entity_ticks(
+        async def mcp_entity_ticks(
             project_uuid: UUID,
             group_by: Literal['services', 'groups', 'keys'],
             entity_value: str,
@@ -961,7 +960,7 @@ class DashboardRoute:
             _from: int | None,
             _to: int | None,
             tags: list[str] | None,
-        ) -> Iterator[dict[str, Any]]:
+        ) -> AsyncIterator[dict[str, Any]]:
             """One entity's chart, refreshed every tick.
 
             Shared by the three drill-down streams so they cannot drift on
@@ -970,7 +969,7 @@ class DashboardRoute:
             while True:
                 # Recomputed every tick, so a rolling look-back really rolls.
                 from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
-                result = mcp_usage_service.get_mcp_server_chart_data_by_entity(
+                result = await mcp_usage_service.get_mcp_server_chart_data_by_entity(
                     project_uuid=project_uuid,
                     group_by=group_by,
                     entity_value=entity_value,
@@ -980,14 +979,14 @@ class DashboardRoute:
                     tags=tags,
                 )
                 yield result.model_dump(by_alias=True)
-                sleep(10)
+                await asyncio.sleep(10)
 
         @router.get(
             '/projects/{project_uuid}/routes/mcp/servers/service/{alias}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_mcp_servers_chart_by_service(
+        async def stream_mcp_servers_chart_by_service(
             project_uuid: UUID,
             alias: str,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -1002,8 +1001,8 @@ class DashboardRoute:
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
             __: None = Depends(validate_project_exists),
-        ) -> Iterator[dict[str, Any]]:
-            yield from mcp_entity_ticks(
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in mcp_entity_ticks(
                 project_uuid=project_uuid,
                 group_by='services',
                 entity_value=alias,
@@ -1012,14 +1011,15 @@ class DashboardRoute:
                 _from=_from,
                 _to=_to,
                 tags=tags,
-            )
+            ):
+                yield tick
 
         @router.get(
             '/projects/{project_uuid}/routes/mcp/servers/group/{group_uuid}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_mcp_servers_chart_by_group(
+        async def stream_mcp_servers_chart_by_group(
             project_uuid: UUID,
             group_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -1034,8 +1034,8 @@ class DashboardRoute:
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
             __: None = Depends(validate_project_exists),
-        ) -> Iterator[dict[str, Any]]:
-            yield from mcp_entity_ticks(
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in mcp_entity_ticks(
                 project_uuid=project_uuid,
                 group_by='groups',
                 entity_value=str(group_uuid),
@@ -1044,14 +1044,15 @@ class DashboardRoute:
                 _from=_from,
                 _to=_to,
                 tags=tags,
-            )
+            ):
+                yield tick
 
         @router.get(
             '/projects/{project_uuid}/routes/mcp/servers/key/{key_uuid}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
-        def stream_mcp_servers_chart_by_key(
+        async def stream_mcp_servers_chart_by_key(
             project_uuid: UUID,
             key_uuid: UUID,
             routes: Annotated[list[str] | None, Query()] = None,
@@ -1066,8 +1067,8 @@ class DashboardRoute:
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
             _: None = Depends(validate_sse_params),
             __: None = Depends(validate_project_exists),
-        ) -> Iterator[dict[str, Any]]:
-            yield from mcp_entity_ticks(
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in mcp_entity_ticks(
                 project_uuid=project_uuid,
                 group_by='keys',
                 entity_value=str(key_uuid),
@@ -1076,6 +1077,7 @@ class DashboardRoute:
                 _from=_from,
                 _to=_to,
                 tags=tags,
-            )
+            ):
+                yield tick
 
         return router

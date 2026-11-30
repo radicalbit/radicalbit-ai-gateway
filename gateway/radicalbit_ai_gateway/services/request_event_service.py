@@ -24,18 +24,20 @@ class RequestEventService:
     def __init__(self, request_event_dao: RequestEventDAO):
         self.request_event_dao = request_event_dao
 
-    def get_tag_keys(self, project_uuid: UUID) -> TagKeysDTO:
-        tags = self.request_event_dao.get_distinct_tags(project_uuid)
+    async def get_tag_keys(self, project_uuid: UUID) -> TagKeysDTO:
+        tags = await self.request_event_dao.get_distinct_tags(project_uuid)
         tag_keys = sorted({tag.split('=', 1)[0] for tag in tags})
         return TagKeysDTO(tag_keys=tag_keys)
 
-    def get_tag_key_values(self, project_uuid: UUID, tag_key: str) -> TagKeyValuesDTO:
-        tag_values = self.request_event_dao.get_distinct_tag_values(
+    async def get_tag_key_values(
+        self, project_uuid: UUID, tag_key: str
+    ) -> TagKeyValuesDTO:
+        tag_values = await self.request_event_dao.get_distinct_tag_values(
             project_uuid, tag_key
         )
         return TagKeyValuesDTO(tag_values=tag_values)
 
-    def get_request_chart_data(
+    async def get_request_chart_data(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -48,7 +50,7 @@ class RequestEventService:
             _from, _to
         )
 
-        request_chart_data_points = self.request_event_dao.get_request_chart_data(
+        request_chart_data_points = await self.request_event_dao.get_request_chart_data(
             project_uuid=project_uuid,
             route_name=route_name,
             _from=_from_utc,
@@ -89,7 +91,7 @@ class RequestEventService:
             data=data,
         )
 
-    def get_request_grouped_chart_data(
+    async def get_request_grouped_chart_data(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -102,7 +104,7 @@ class RequestEventService:
             _from, _to
         )
 
-        data_points = self.request_event_dao.get_request_chart_data_grouped(
+        data_points = await self.request_event_dao.get_request_chart_data_grouped(
             project_uuid=project_uuid,
             route_name=route_name,
             _from=_from_utc,
@@ -149,7 +151,7 @@ class RequestEventService:
             ],
         )
 
-    def get_most_requested_route(
+    async def get_most_requested_route(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -159,7 +161,7 @@ class RequestEventService:
     ) -> MostRequestedRouteDTO | None:
         configured_routes = list(config.routes.keys())
 
-        route_name = self.request_event_dao.get_most_requested_route(
+        route_name = await self.request_event_dao.get_most_requested_route(
             project_uuid=project_uuid,
             configured_routes=configured_routes,
             _from=_from,
@@ -170,7 +172,7 @@ class RequestEventService:
             return None
 
         granularity = determine_granularity(_from, _to)
-        chart_data = self.get_request_chart_data(
+        chart_data = await self.get_request_chart_data(
             project_uuid=project_uuid,
             route_name=route_name,
             _from=_from,
@@ -186,7 +188,7 @@ class RequestEventService:
             chart=chart_data,
         )
 
-    def get_most_requested_error_route(
+    async def get_most_requested_error_route(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -196,7 +198,7 @@ class RequestEventService:
     ) -> MostRequestedErrorRouteDTO | None:
         configured_routes = list(config.routes.keys())
 
-        error_route = self.request_event_dao.get_most_route_with_error(
+        error_route = await self.request_event_dao.get_most_route_with_error(
             project_uuid=project_uuid,
             configured_routes=configured_routes,
             _from=_from,
@@ -211,14 +213,16 @@ class RequestEventService:
         )
         granularity = determine_granularity(_from, _to)
 
-        error_chart_data_points = self.request_event_dao.get_request_error_chart_data(
-            project_uuid=project_uuid,
-            route_name=error_route.route_name,
-            granularity=granularity,
-            _from=_from_utc,
-            _to=_to_utc,
-            timezone_offset_seconds=timezone_offset_seconds,
-            tags=tags,
+        error_chart_data_points = (
+            await self.request_event_dao.get_request_error_chart_data(
+                project_uuid=project_uuid,
+                route_name=error_route.route_name,
+                granularity=granularity,
+                _from=_from_utc,
+                _to=_to_utc,
+                timezone_offset_seconds=timezone_offset_seconds,
+                tags=tags,
+            )
         )
 
         if not error_chart_data_points:

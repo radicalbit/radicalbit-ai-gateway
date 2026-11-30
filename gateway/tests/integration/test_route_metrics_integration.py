@@ -83,8 +83,8 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             group_service=MagicMock(),
         )
 
-    def _routes(self, route_names, service=None):
-        routes = (service or self._service()).get_total_counter_per_route(
+    async def _routes(self, route_names, service=None):
+        routes = await (service or self._service()).get_total_counter_per_route(
             project_uuid=PROJECT,
             project_name='project',
             config=_config(route_names),
@@ -94,7 +94,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
         )
         return {route.route_name: route.metrics for route in routes}
 
-    def test_each_route_gets_its_own_metrics(self):
+    async def test_each_route_gets_its_own_metrics(self):
         self.insert(
             [
                 _request('route-a'),
@@ -111,7 +111,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        metrics = self._routes(['route-a', 'route-b'])
+        metrics = await self._routes(['route-a', 'route-b'])
 
         route_a, route_b = metrics['route-a'], metrics['route-b']
         assert route_a.total_requests == 3
@@ -124,36 +124,36 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
         assert route_b.total_input_token_processed == 7
         assert route_b.errors.details == []
 
-    def test_a_route_with_no_traffic_reads_as_zero(self):
+    async def test_a_route_with_no_traffic_reads_as_zero(self):
         self.insert([_request('route-a')])
 
-        metrics = self._routes(['route-a', 'route-idle'])
+        metrics = await self._routes(['route-a', 'route-idle'])
 
         assert metrics['route-idle'].total_requests == 0
         assert metrics['route-idle'].total_input_token_processed == 0
         assert metrics['route-idle'].last_request_timestamp is None
 
-    def test_a_route_outside_the_config_is_left_out(self):
+    async def test_a_route_outside_the_config_is_left_out(self):
         self.insert([_request('route-a'), _request('route-removed')])
 
-        metrics = self._routes(['route-a'])
+        metrics = await self._routes(['route-a'])
 
         assert list(metrics) == ['route-a']
         assert metrics['route-a'].total_requests == 1
 
-    def test_the_query_count_does_not_grow_with_the_routes(self):
+    async def test_the_query_count_does_not_grow_with_the_routes(self):
         self.insert([_request(f'route-{i}') for i in range(8)])
         counted_db = MagicMock(wraps=self.db)
         service = self._service(counted_db)
 
-        self._routes(['route-0', 'route-1'], service)
+        await self._routes(['route-0', 'route-1'], service)
         queries_for_two = len(counted_db.method_calls)
         counted_db.reset_mock()
-        self._routes([f'route-{i}' for i in range(8)], service)
+        await self._routes([f'route-{i}' for i in range(8)], service)
 
         assert queries_for_two == len(counted_db.method_calls) == 6
 
-    def test_the_project_last_event_is_the_latest_of_its_type(self):
+    async def test_the_project_last_event_is_the_latest_of_its_type(self):
         later = T0 + dt.timedelta(hours=1)
         self.insert(
             [
@@ -164,7 +164,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        last_events = EventDAO(self.db).get_last_events(
+        last_events = await EventDAO(self.db).get_last_events(
             PROJECT, ['GUARDRAIL', 'FALLBACK', 'CACHE_HIT'], None, None
         )
 
@@ -176,7 +176,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
         assert last_events['FALLBACK'].target == 'gpt'
         assert last_events['FALLBACK'].fallback == 'backup'
 
-    def test_the_last_event_of_a_route_ignores_the_other_routes(self):
+    async def test_the_last_event_of_a_route_ignores_the_other_routes(self):
         later = T0 + dt.timedelta(hours=1)
         self.insert(
             [
@@ -185,7 +185,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        last_events = EventDAO(self.db).get_last_events_of_routes(
+        last_events = await EventDAO(self.db).get_last_events_of_routes(
             PROJECT, ['GUARDRAIL'], ['route-a', 'route-b', 'route-idle'], None, None
         )
 
@@ -196,7 +196,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
         assert last_events['route-a']['GUARDRAIL'].name == 'pii'
         assert last_events['route-b']['GUARDRAIL'].name == 'toxic'
 
-    def test_routing_choices_are_counted_per_route(self):
+    async def test_routing_choices_are_counted_per_route(self):
         self.insert(
             [
                 _event('route-a', 'ROUTING', selected_model_id='gpt'),
@@ -206,7 +206,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        counters = EventDAO(self.db).get_routing_model_counters_of_routes(
+        counters = await EventDAO(self.db).get_routing_model_counters_of_routes(
             PROJECT, ['route-a', 'route-b', 'route-idle'], None, None
         )
 
@@ -215,7 +215,7 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
             for route, models in counters.items()
         } == {'route-a': {'gpt': 2, 'claude': 1}, 'route-b': {'claude': 1}}
 
-    def test_the_stats_of_one_route_count_its_own_requests(self):
+    async def test_the_stats_of_one_route_count_its_own_requests(self):
         self.insert(
             [
                 _request('route-a'),
@@ -225,24 +225,26 @@ class TestRouteMetricsIntegration(DatabaseIntegrationClickhouse):
         )
         dao = RequestEventDAO(self.db)
 
-        stats = dao.get_request_stats_by_route(PROJECT, 'route-a', None, None)
-        idle = dao.get_request_stats_by_route(PROJECT, 'route-idle', None, None)
+        stats = await dao.get_request_stats_by_route(PROJECT, 'route-a', None, None)
+        idle = await dao.get_request_stats_by_route(PROJECT, 'route-idle', None, None)
 
         assert (stats.total_requests, stats.error_requests) == (2, 1)
         assert idle.total_requests == 0
 
-    def test_no_route_means_no_query_and_no_metric(self):
+    async def test_no_route_means_no_query_and_no_metric(self):
         event_dao = EventDAO(self.db)
         request_event_dao = RequestEventDAO(self.db)
         asked = (PROJECT, [], None, None)
 
-        assert event_dao.get_counters_of_routes(*asked) == {}
-        assert event_dao.get_tokens_by_model_of_routes(*asked) == []
-        assert event_dao.get_routing_model_counters_of_routes(*asked) == {}
-        assert event_dao.get_last_events(PROJECT, [], None, None) == {}
+        assert await event_dao.get_counters_of_routes(*asked) == {}
+        assert await event_dao.get_tokens_by_model_of_routes(*asked) == []
+        assert await event_dao.get_routing_model_counters_of_routes(*asked) == {}
+        assert await event_dao.get_last_events(PROJECT, [], None, None) == {}
         assert (
-            event_dao.get_last_events_of_routes(PROJECT, ['GUARDRAIL'], [], None, None)
+            await event_dao.get_last_events_of_routes(
+                PROJECT, ['GUARDRAIL'], [], None, None
+            )
             == {}
         )
-        assert request_event_dao.get_request_stats_of_routes(*asked) == {}
-        assert request_event_dao.get_error_breakdown_of_routes(*asked) == {}
+        assert await request_event_dao.get_request_stats_of_routes(*asked) == {}
+        assert await request_event_dao.get_error_breakdown_of_routes(*asked) == {}

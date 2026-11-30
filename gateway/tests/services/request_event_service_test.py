@@ -1,6 +1,6 @@
 import datetime as dt
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 import uuid
 
 import pytest
@@ -23,7 +23,7 @@ from radicalbit_ai_gateway.services.request_event_service import RequestEventSer
 from radicalbit_ai_gateway.utils.chart_utils import calculate_increment_percentage
 
 
-class RequestEventServiceTest(unittest.TestCase):
+class RequestEventServiceTest(unittest.IsolatedAsyncioTestCase):
     TEST_PROJECT_UUID = uuid.UUID('12345678-1234-5678-1234-567812345678')
     TEST_PROJECT_NAME = 'rb-gateway'
 
@@ -36,7 +36,7 @@ class RequestEventServiceTest(unittest.TestCase):
             request_event_dao=self.request_event_dao,
         )
 
-    def test_get_request_chart_data(self):
+    async def test_get_request_chart_data(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_request_chart_data = [
@@ -45,14 +45,14 @@ class RequestEventServiceTest(unittest.TestCase):
                 bucket=base_time + dt.timedelta(hours=1), total_requests=3
             ),
         ]
-        self.request_event_dao.get_request_chart_data = MagicMock(
+        self.request_event_dao.get_request_chart_data = AsyncMock(
             return_value=mocked_request_chart_data
         )
 
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.request_event_service.get_request_chart_data(
+        res = await self.request_event_service.get_request_chart_data(
             self.TEST_PROJECT_UUID, 'rb-gateway', _from, _to, 'hours'
         )
 
@@ -66,14 +66,14 @@ class RequestEventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_request_chart_data_empty(self):
+    async def test_get_request_chart_data_empty(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.request_event_dao.get_request_chart_data = MagicMock(return_value=[])
+        self.request_event_dao.get_request_chart_data = AsyncMock(return_value=[])
 
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.request_event_service.get_request_chart_data(
+        res = await self.request_event_service.get_request_chart_data(
             self.TEST_PROJECT_UUID, 'rb-gateway', _from, _to, 'hours'
         )
 
@@ -82,11 +82,11 @@ class RequestEventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_request_chart_data_forwards_tags(self):
-        self.request_event_dao.get_request_chart_data = MagicMock(return_value=[])
+    async def test_get_request_chart_data_forwards_tags(self):
+        self.request_event_dao.get_request_chart_data = AsyncMock(return_value=[])
         tags = ['env=prod', 'cost_center=retail']
 
-        self.request_event_service.get_request_chart_data(
+        await self.request_event_service.get_request_chart_data(
             self.TEST_PROJECT_UUID, 'rb-gateway', None, None, 'hours', tags=tags
         )
 
@@ -96,7 +96,7 @@ class RequestEventServiceTest(unittest.TestCase):
             == tags
         )
 
-    def test_get_request_grouped_chart_data(self):
+    async def test_get_request_grouped_chart_data(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_data = [
@@ -109,14 +109,14 @@ class RequestEventServiceTest(unittest.TestCase):
                 error_count=0,
             ),
         ]
-        self.request_event_dao.get_request_chart_data_grouped = MagicMock(
+        self.request_event_dao.get_request_chart_data_grouped = AsyncMock(
             return_value=mocked_data
         )
 
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.request_event_service.get_request_grouped_chart_data(
+        res = await self.request_event_service.get_request_grouped_chart_data(
             self.TEST_PROJECT_UUID, 'rb-gateway', _from, _to, 'hours'
         )
 
@@ -134,13 +134,13 @@ class RequestEventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_request_grouped_chart_data_empty(self):
+    async def test_get_request_grouped_chart_data_empty(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.request_event_dao.get_request_chart_data_grouped = MagicMock(
+        self.request_event_dao.get_request_chart_data_grouped = AsyncMock(
             return_value=[]
         )
 
-        res = self.request_event_service.get_request_grouped_chart_data(
+        res = await self.request_event_service.get_request_grouped_chart_data(
             self.TEST_PROJECT_UUID,
             'rb-gateway',
             base_time,
@@ -156,15 +156,15 @@ class RequestEventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_most_requested_route(self):
+    async def test_get_most_requested_route(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.request_event_dao.get_most_requested_route = MagicMock(
+        self.request_event_dao.get_most_requested_route = AsyncMock(
             return_value='route-a'
         )
         # The service fills gaps, so with a 2-hour range, it generates 3 buckets
         # Last two data points will be [10, 0], resulting in ((0-10)/10)*100 = -100%
-        self.request_event_dao.get_request_chart_data = MagicMock(
+        self.request_event_dao.get_request_chart_data = AsyncMock(
             return_value=[
                 RequestChartDataPoint(bucket=base_time, total_requests=5),
                 RequestChartDataPoint(
@@ -173,7 +173,7 @@ class RequestEventServiceTest(unittest.TestCase):
             ]
         )
 
-        res = self.request_event_service.get_most_requested_route(
+        res = await self.request_event_service.get_most_requested_route(
             self.TEST_PROJECT_UUID,
             self.gateway_config,
             base_time,
@@ -185,12 +185,12 @@ class RequestEventServiceTest(unittest.TestCase):
         # Gap filling creates [5, 10, 0], so last two are [10, 0] -> ((0-10)/10)*100 = -100
         assert res.increment_percentage == -100.0
 
-    def test_get_most_requested_route_none(self):
+    async def test_get_most_requested_route_none(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.request_event_dao.get_most_requested_route = MagicMock(return_value=None)
+        self.request_event_dao.get_most_requested_route = AsyncMock(return_value=None)
 
-        res = self.request_event_service.get_most_requested_route(
+        res = await self.request_event_service.get_most_requested_route(
             self.TEST_PROJECT_UUID,
             self.gateway_config,
             base_time,
@@ -199,12 +199,12 @@ class RequestEventServiceTest(unittest.TestCase):
 
         assert res is None
 
-    def test_get_most_requested_error_route_none(self):
+    async def test_get_most_requested_error_route_none(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.request_event_dao.get_most_route_with_error = MagicMock(return_value=None)
+        self.request_event_dao.get_most_route_with_error = AsyncMock(return_value=None)
 
-        res = self.request_event_service.get_most_requested_error_route(
+        res = await self.request_event_service.get_most_requested_error_route(
             self.TEST_PROJECT_UUID,
             self.gateway_config,
             base_time,
@@ -213,13 +213,13 @@ class RequestEventServiceTest(unittest.TestCase):
 
         assert res is None
 
-    def test_get_most_requested_error_route(self):
+    async def test_get_most_requested_error_route(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.request_event_dao.get_most_route_with_error = MagicMock(
+        self.request_event_dao.get_most_route_with_error = AsyncMock(
             return_value=ErrorRoute(route_name='route-a', error_perc=0.6)
         )
-        self.request_event_dao.get_request_error_chart_data = MagicMock(
+        self.request_event_dao.get_request_error_chart_data = AsyncMock(
             return_value=[
                 ErrorRequestChartDataPoint(bucket=base_time, total_requests=3),
                 ErrorRequestChartDataPoint(
@@ -231,7 +231,7 @@ class RequestEventServiceTest(unittest.TestCase):
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.request_event_service.get_most_requested_error_route(
+        res = await self.request_event_service.get_most_requested_error_route(
             self.TEST_PROJECT_UUID, self.gateway_config, _from, _to
         )
 
@@ -242,15 +242,15 @@ class RequestEventServiceTest(unittest.TestCase):
         # Gap filling creates [3, 2, 0], so last two are [2, 0] -> ((0-2)/2)*100 = -100
         assert res.increment_percentage == -100.0
 
-    def test_get_most_requested_error_route_empty_chart(self):
+    async def test_get_most_requested_error_route_empty_chart(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.request_event_dao.get_most_route_with_error = MagicMock(
+        self.request_event_dao.get_most_route_with_error = AsyncMock(
             return_value=ErrorRoute(route_name='route-a', error_perc=0.1)
         )
-        self.request_event_dao.get_request_error_chart_data = MagicMock(return_value=[])
+        self.request_event_dao.get_request_error_chart_data = AsyncMock(return_value=[])
 
-        res = self.request_event_service.get_most_requested_error_route(
+        res = await self.request_event_service.get_most_requested_error_route(
             self.TEST_PROJECT_UUID,
             self.gateway_config,
             base_time,
@@ -263,8 +263,8 @@ class RequestEventServiceTest(unittest.TestCase):
         assert res.chart.total == 0
         assert res.chart.data == []
 
-    def test_get_tag_keys(self):
-        self.request_event_dao.get_distinct_tags = MagicMock(
+    async def test_get_tag_keys(self):
+        self.request_event_dao.get_distinct_tags = AsyncMock(
             return_value=[
                 'app=my-app',
                 'cost_center=retail',
@@ -273,7 +273,7 @@ class RequestEventServiceTest(unittest.TestCase):
             ]
         )
 
-        res = self.request_event_service.get_tag_keys(self.TEST_PROJECT_UUID)
+        res = await self.request_event_service.get_tag_keys(self.TEST_PROJECT_UUID)
 
         expected = TagKeysDTO(tag_keys=['app', 'cost_center', 'env'])
         assert res == expected
@@ -281,12 +281,12 @@ class RequestEventServiceTest(unittest.TestCase):
             self.TEST_PROJECT_UUID
         )
 
-    def test_get_tag_key_values(self):
-        self.request_event_dao.get_distinct_tag_values = MagicMock(
+    async def test_get_tag_key_values(self):
+        self.request_event_dao.get_distinct_tag_values = AsyncMock(
             return_value=['prod', 'staging']
         )
 
-        res = self.request_event_service.get_tag_key_values(
+        res = await self.request_event_service.get_tag_key_values(
             self.TEST_PROJECT_UUID, 'env'
         )
 

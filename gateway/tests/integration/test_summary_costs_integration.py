@@ -75,7 +75,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             group_service=cls.group_service,
         )
 
-    def test_basic_cost_calculation_no_cache(self):
+    async def test_basic_cost_calculation_no_cache(self):
         """Test basic input/output cost aggregation when caching is disabled.
 
         Scenario: Route without caching configuration.
@@ -145,7 +145,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query without cache enabled (route has no caching config)
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -184,7 +184,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_cache_enabled_without_saved_tokens(self):
+    async def test_cache_enabled_without_saved_tokens(self):
         """Test cache metrics when cache is enabled but saved tokens are not requested.
 
         Scenario: Route with exact caching enabled.
@@ -279,7 +279,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query with cache enabled, without saved tokens
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -313,7 +313,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_cache_enabled_with_saved_tokens(self):
+    async def test_cache_enabled_with_saved_tokens(self):
         """Test both cost and token savings when cache is enabled and tokens are requested.
 
         Scenario: Route with caching enabled and _with_saved_tokens=True.
@@ -408,7 +408,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query with cache enabled AND saved tokens
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -444,7 +444,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_date_range_filtering(self):
+    async def test_date_range_filtering(self):
         """Test that only events within the specified time range are included.
 
         Scenario: Events at different timestamps relative to query range.
@@ -526,7 +526,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query with time range
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -560,7 +560,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_semantic_cache_enabled(self):
+    async def test_semantic_cache_enabled(self):
         """Test semantic cache costs are added separately.
 
         Scenario: Route with SemanticCaching configuration.
@@ -656,7 +656,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query with semantic cache enabled
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -696,7 +696,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_empty_result_no_events(self):
+    async def test_empty_result_no_events(self):
         """Test behavior when no events exist for the route.
 
         Scenario: Route exists but has no events.
@@ -711,7 +711,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # No events inserted
 
         # Query the route
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -743,7 +743,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_multiple_requests_aggregation(self):
+    async def test_multiple_requests_aggregation(self):
         """Test costs are correctly aggregated across multiple requests.
 
         Scenario: Multiple events with same/different request_uuids.
@@ -839,7 +839,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query - should aggregate across all requests
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -876,7 +876,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         # Use helper method to compare all fields
         self._assert_dto_equals(result, expected)
 
-    def test_complete_dto_structure_with_breakdowns(self):
+    async def test_complete_dto_structure_with_breakdowns(self):
         """Test complete CostDataDTO structure with all nested breakdowns.
 
         Scenario: Events with various model_type, is_cached_tokens, is_judge, and cache_type.
@@ -1057,7 +1057,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             self.insert([event])
 
         # Query with cache enabled and saved tokens
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT,
             self.gateway_config,
             route_names=[route_name],
@@ -1131,7 +1131,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
 
         assert result.model_dump() == approx_expected
 
-    def test_decision_route_costs(self):
+    async def test_decision_route_costs(self):
         """Decision spend reaches the breakdown, totals and the all-routes total.
 
         Scenario: a decision-only route with one live call and one exact cache
@@ -1186,7 +1186,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        result = self.event_service.get_summary_costs(
+        result = await self.event_service.get_summary_costs(
             PROJECT, config, route_names=[route_name]
         )
 
@@ -1199,7 +1199,7 @@ class TestSummaryCostsIntegration(DatabaseIntegrationClickhouse):
         assert result.totals.output == pytest.approx(0.0)
         assert result.total == pytest.approx(0.25)
 
-        all_routes = self.event_service.get_all_routes_costs(PROJECT, config)
+        all_routes = await self.event_service.get_all_routes_costs(PROJECT, config)
         assert all_routes.total == pytest.approx(0.25)
         summary = all_routes.routes[0].summary
         assert summary.model_dump(by_alias=True)['decisionModels'] == {

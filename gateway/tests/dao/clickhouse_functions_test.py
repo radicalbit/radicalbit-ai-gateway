@@ -1,4 +1,5 @@
 from sqlalchemy import func as F, select
+from sqlalchemy.orm import Session
 
 from tests.common.db_integration_ch import DatabaseIntegrationClickhouse
 
@@ -9,7 +10,7 @@ class ClickHouseFunctionsTest(DatabaseIntegrationClickhouse):
     def _quantiles(self, *levels: float) -> list[float]:
         values = F.arrayJoin(F.array(1, 5, 9))
         stmt = select(*(quantile(level, values) for level in levels))
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             return list(session.execute(stmt).one())
 
     def test_quantile_reads_each_level(self):

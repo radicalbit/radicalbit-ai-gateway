@@ -24,6 +24,6 @@ def test_a_clickhouse_database_not_connected_neither_maps_nor_opens_sessions():
     database = ClickHouseDatabase(ClickHouseConfig())
 
     with pytest.raises(RuntimeError, match=NOT_CONNECTED):
-        database.init_mappings()
+        asyncio.run(database.init_mappings())
     with pytest.raises(RuntimeError, match=NOT_CONNECTED):
         database.begin_session()

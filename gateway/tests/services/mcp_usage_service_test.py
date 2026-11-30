@@ -6,8 +6,6 @@ from uuid import UUID
 from fastapi_pagination import Page, Params
 import pytest
 
-from tests.common.worker import in_worker
-
 from radicalbit_ai_gateway.db.dao.event_dao import EventDAO
 from radicalbit_ai_gateway.db.models.event import InvocationChartDataPoint
 from radicalbit_ai_gateway.models.mcp_usage_dto import (
@@ -63,8 +61,8 @@ def _service() -> McpUsageService:
     )
 
 
-def chart(service, method, points, **kwargs):
-    setattr(service.event_dao, method, MagicMock(return_value=points))
+async def chart(service, method, points, **kwargs):
+    setattr(service.event_dao, method, AsyncMock(return_value=points))
     entity = {'group_by': 'services', 'entity_value': 'files'}
     args = {
         'project_uuid': PROJECT_UUID,
@@ -75,17 +73,17 @@ def chart(service, method, points, **kwargs):
         **(entity if method == BY_ENTITY else {}),
         **kwargs,
     }
-    return in_worker(getattr(service, method))(**args)
+    return await getattr(service, method)(**args)
 
 
-def test_key_usage_rows_become_dtos_in_the_dao_page_envelope():
+async def test_key_usage_rows_become_dtos_in_the_dao_page_envelope():
     service = _service()
     params = Params(page=2, size=2)
-    service.event_dao.get_mcp_key_usage_paginated = MagicMock(
+    service.event_dao.get_mcp_key_usage_paginated = AsyncMock(
         return_value=Page.create([row(), row(key_name='other')], params, total=7)
     )
 
-    res = service.get_mcp_key_usage(
+    res = await service.get_mcp_key_usage(
         project_uuid=PROJECT_UUID,
         route_names=None,
         _from=None,
@@ -107,15 +105,15 @@ def test_key_usage_rows_become_dtos_in_the_dao_page_envelope():
     assert (res.page, res.size, res.pages) == (2, 2, 4)
 
 
-def test_key_usage_passes_every_filter_to_the_dao():
+async def test_key_usage_passes_every_filter_to_the_dao():
     service = _service()
     params = Params(page=3, size=10)
     _to = LAST_CALL + dt.timedelta(hours=1)
-    service.event_dao.get_mcp_key_usage_paginated = MagicMock(
+    service.event_dao.get_mcp_key_usage_paginated = AsyncMock(
         return_value=Page.create([], params, total=0)
     )
 
-    res = service.get_mcp_key_usage(
+    res = await service.get_mcp_key_usage(
         project_uuid=PROJECT_UUID,
         route_names=['agents', 'chat'],
         _from=LAST_CALL,
@@ -159,7 +157,7 @@ def test_key_usage_passes_every_filter_to_the_dao():
         ),
     ],
 )
-def test_a_quiet_window_is_an_empty_chart_and_the_dao_gets_every_filter(
+async def test_a_quiet_window_is_an_empty_chart_and_the_dao_gets_every_filter(
     method, group_by, entity_value, entity_kwargs
 ):
     """A ten-day range reads by days, and the DAO is asked for that bucket."""
@@ -167,7 +165,7 @@ def test_a_quiet_window_is_an_empty_chart_and_the_dao_gets_every_filter(
     _from = BUCKET_0 - dt.timedelta(days=10)
     extra = {'entity_value': entity_value} if entity_value else {}
 
-    res = chart(
+    res = await chart(
         service,
         method,
         [],
@@ -196,12 +194,12 @@ def test_a_quiet_window_is_an_empty_chart_and_the_dao_gets_every_filter(
 
 
 @CHARTS
-def test_one_zero_filled_series_per_alias_on_a_shared_axis(method):
+async def test_one_zero_filled_series_per_alias_on_a_shared_axis(method):
     """Server aliases, or a server's targets, are their own names and carry
     no uuid. An unresolved alias or untargeted call is the empty name.
     """
     service = _service()
-    res = chart(
+    res = await chart(
         service,
         method,
         [
@@ -237,7 +235,7 @@ def test_one_zero_filled_series_per_alias_on_a_shared_axis(method):
         ('groups', GROUP_UUID, {}, f'Deleted Group ({str(GROUP_UUID)[:8]})'),
     ],
 )
-def test_a_key_or_group_is_named_and_carries_its_uuid(
+async def test_a_key_or_group_is_named_and_carries_its_uuid(
     method, group_by, uuid, names, name
 ):
     service = _service()
@@ -245,7 +243,7 @@ def test_a_key_or_group_is_named_and_carries_its_uuid(
     lookup.get_names_by_uuids = AsyncMock(return_value=names)
     extra = {'entity_value': str(uuid)} if method == BY_ENTITY else {}
 
-    res = chart(
+    res = await chart(
         service, method, [point(BUCKET_0, str(uuid), 5)], group_by=group_by, **extra
     )
 
@@ -258,14 +256,14 @@ def test_a_key_or_group_is_named_and_carries_its_uuid(
     lookup.get_names_by_uuids.assert_called_once_with([uuid])
 
 
-def test_two_groups_sharing_a_name_stay_two_series():
+async def test_two_groups_sharing_a_name_stay_two_series():
     service = _service()
     other = UUID('550e8400-e29b-41d4-a716-446655440009')
     service.group_service.get_names_by_uuids = AsyncMock(
         return_value={GROUP_UUID: 'retail', other: 'retail'}
     )
 
-    res = chart(
+    res = await chart(
         service,
         GROUPED,
         [point(BUCKET_0, str(other), 3), point(BUCKET_0, str(GROUP_UUID), 2)],

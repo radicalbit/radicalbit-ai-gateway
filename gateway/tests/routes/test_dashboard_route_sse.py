@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from itertools import cycle
 import json
@@ -53,8 +54,8 @@ PROJECT_UUID = UUID('44444444-4444-4444-4444-444444444444')
 PROJECT_NAME = 'sse-project'
 PROJECT_BASE = f'/public/api/v1/projects/{PROJECT_UUID}'
 BASE_URL = 'http://localhost:9000'
-SLEEP = 'radicalbit_ai_gateway.routes.dashboard_route.sleep'
-ASYNC_SLEEP = 'radicalbit_ai_gateway.routes.dashboard_route.asyncio.sleep'
+# The dashboard streams' asyncio, swapped so their ticks can be counted.
+ROUTE_ASYNCIO = 'radicalbit_ai_gateway.routes.dashboard_route.asyncio'
 
 STREAMED_EVENTS = 3
 
@@ -86,13 +87,17 @@ def _end_stream_after(events: int):
     """Side effect for a stream's patched sleep: the stream sends *events*
     events, then ends. A test reads them from a transport that keeps the
     events sent before the app's error (``raise_app_exceptions=False``).
+
+    The stream's producer is cancelled when it raises, so the last event
+    gets a moment to reach the client first.
     """
     calls = 0
 
-    def sleep(*_):
+    async def sleep(*_):
         nonlocal calls
         calls += 1
         if calls >= events:
+            await asyncio.sleep(0.05)
             raise _EndOfStream
 
     return sleep
@@ -133,14 +138,11 @@ def services():
 
 async def _stream(app, path, params=None, wanted=1) -> list[Any]:
     """Open a stream and return the JSON payloads of its first *wanted* events."""
-    end_stream = (
-        patch(
-            ASYNC_SLEEP,
-            new_callable=AsyncMock,
-            side_effect=_end_stream_after(STREAMED_EVENTS),
-        )
-        if path.endswith('/limits/stream')
-        else patch(SLEEP, side_effect=_end_stream_after(STREAMED_EVENTS))
+    end_stream = patch(
+        ROUTE_ASYNCIO,
+        SimpleNamespace(
+            sleep=AsyncMock(side_effect=_end_stream_after(STREAMED_EVENTS))
+        ),
     )
     payloads = []
     with end_stream:

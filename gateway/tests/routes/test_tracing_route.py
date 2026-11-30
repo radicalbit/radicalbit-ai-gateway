@@ -87,7 +87,7 @@ class TestTracingRoute(unittest.TestCase):
             ],
             total=8,
         )
-        self.tracing_service.get_traces_chart_data = MagicMock(return_value=mock_chart)
+        self.tracing_service.get_traces_chart_data = AsyncMock(return_value=mock_chart)
 
         response = self.client.get(
             f'{self.project_path}/traces/chart',
@@ -114,7 +114,7 @@ class TestTracingRoute(unittest.TestCase):
         mock_chart = TracesChartDataDTO(
             granularity='days', timestamp=[], data=[], total=0
         )
-        self.tracing_service.get_traces_chart_data = MagicMock(return_value=mock_chart)
+        self.tracing_service.get_traces_chart_data = AsyncMock(return_value=mock_chart)
 
         response = self.client.get(f'{self.project_path}/traces/chart')
 
@@ -132,7 +132,7 @@ class TestTracingRoute(unittest.TestCase):
 
     def test_get_latencies(self):
         mock_latencies = LatenciesDTO(p50=120.0, p90=250.0, p95=310.0, p99=500.0)
-        self.tracing_service.get_latencies = MagicMock(return_value=mock_latencies)
+        self.tracing_service.get_latencies = AsyncMock(return_value=mock_latencies)
 
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         response = self.client.get(
@@ -156,7 +156,7 @@ class TestTracingRoute(unittest.TestCase):
 
     def test_get_latencies_no_filters(self):
         mock_latencies = LatenciesDTO(p50=None, p90=None, p95=None, p99=None)
-        self.tracing_service.get_latencies = MagicMock(return_value=mock_latencies)
+        self.tracing_service.get_latencies = AsyncMock(return_value=mock_latencies)
 
         response = self.client.get(f'{self.project_path}/traces/latencies')
 
@@ -183,7 +183,7 @@ class TestTracingRoute(unittest.TestCase):
                 ),
             ]
         )
-        self.tracing_service.get_span_latencies = MagicMock(
+        self.tracing_service.get_span_latencies = AsyncMock(
             return_value=mock_span_latencies
         )
 
@@ -209,7 +209,7 @@ class TestTracingRoute(unittest.TestCase):
 
     def test_get_span_latencies_no_filters(self):
         mock_span_latencies = SpanLatenciesDTO(data=[])
-        self.tracing_service.get_span_latencies = MagicMock(
+        self.tracing_service.get_span_latencies = AsyncMock(
             return_value=mock_span_latencies
         )
 
@@ -262,7 +262,7 @@ class TestTracingRoute(unittest.TestCase):
                 ),
             ]
         )
-        self.tracing_service.get_grouped_span_latencies = MagicMock(
+        self.tracing_service.get_grouped_span_latencies = AsyncMock(
             return_value=mock_grouped
         )
 
@@ -338,7 +338,7 @@ class TestTracingRoute(unittest.TestCase):
                 ],
             ),
         )
-        self.tracing_service.get_trace_by_id = MagicMock(return_value=mock_trace)
+        self.tracing_service.get_trace_by_id = AsyncMock(return_value=mock_trace)
 
         response = self.client.get(f'{self.project_path}/traces/trace-123')
 
@@ -396,7 +396,7 @@ class TestTracingRoute(unittest.TestCase):
                 children=[],
             ),
         )
-        self.tracing_service.get_trace_by_id = MagicMock(return_value=mock_trace)
+        self.tracing_service.get_trace_by_id = AsyncMock(return_value=mock_trace)
 
         response = self.client.get(f'{self.project_path}/traces/trace-no-uuid')
 
@@ -407,7 +407,7 @@ class TestTracingRoute(unittest.TestCase):
         assert body['rootSpanId'] == 'span-root'
 
     def test_get_trace_by_id_not_found(self):
-        self.tracing_service.get_trace_by_id = MagicMock(
+        self.tracing_service.get_trace_by_id = AsyncMock(
             side_effect=GatewayNotFoundError("Trace 'nonexistent' not found")
         )
 
@@ -475,7 +475,7 @@ class TestTracingRoute(unittest.TestCase):
                 ],
             ),
         )
-        self.tracing_service.get_trace_by_id = MagicMock(return_value=mock_trace)
+        self.tracing_service.get_trace_by_id = AsyncMock(return_value=mock_trace)
 
         response = self.client.get(f'{self.project_path}/traces/trace-tree')
 
@@ -507,7 +507,7 @@ class TestTracingRoute(unittest.TestCase):
                 **fields,
             )
 
-        self.tracing_service.get_trace_by_id = MagicMock(
+        self.tracing_service.get_trace_by_id = AsyncMock(
             return_value=TraceDTO(
                 trace_id='trace-cat',
                 root_span_id='root',
@@ -574,7 +574,7 @@ class TestTracingRoute(unittest.TestCase):
                 children=[],
             ),
         )
-        self.tracing_service.get_trace_by_id = MagicMock(return_value=mock_trace)
+        self.tracing_service.get_trace_by_id = AsyncMock(return_value=mock_trace)
 
         response = self.client.get(f'{self.project_path}/traces/trace-attrs')
 
@@ -631,7 +631,7 @@ class TestTracingRoute(unittest.TestCase):
                 ],
             ),
         )
-        self.tracing_service.get_trace_by_id = MagicMock(return_value=mock_trace)
+        self.tracing_service.get_trace_by_id = AsyncMock(return_value=mock_trace)
 
         response = self.client.get(f'{self.project_path}/traces/trace-error')
 
@@ -672,7 +672,7 @@ class TestTracingRoute(unittest.TestCase):
             params=Params(page=1, size=50),
             total=1,
         )
-        self.tracing_service.get_traces = MagicMock(return_value=mock_result)
+        self.tracing_service.get_traces = AsyncMock(return_value=mock_result)
 
         response = self.client.get(
             f'{self.project_path}/traces',
@@ -707,7 +707,7 @@ class TestTracingRoute(unittest.TestCase):
 
     def test_get_traces_no_filters(self):
         mock_result = Page.create(items=[], params=Params(page=1, size=50), total=0)
-        self.tracing_service.get_traces = MagicMock(return_value=mock_result)
+        self.tracing_service.get_traces = AsyncMock(return_value=mock_result)
 
         response = self.client.get(f'{self.project_path}/traces')
 
@@ -740,7 +740,7 @@ class TestTracingRoute(unittest.TestCase):
             params=Params(page=1, size=50),
             total=1,
         )
-        self.tracing_service.get_traces = MagicMock(return_value=mock_result)
+        self.tracing_service.get_traces = AsyncMock(return_value=mock_result)
 
         response = self.client.get(
             f'{self.project_path}/traces',
@@ -756,7 +756,7 @@ class TestTracingRoute(unittest.TestCase):
         ]
 
     def test_get_traces_rejects_unknown_request_type(self):
-        self.tracing_service.get_traces = MagicMock()
+        self.tracing_service.get_traces = AsyncMock()
 
         response = self.client.get(
             f'{self.project_path}/traces',
@@ -788,7 +788,7 @@ class TestTracingRoute(unittest.TestCase):
             error_count=0,
             error_events=[],
         )
-        self.tracing_service.get_span_by_id = MagicMock(return_value=mock_span)
+        self.tracing_service.get_span_by_id = AsyncMock(return_value=mock_span)
 
         response = self.client.get(
             f'{self.project_path}/traces/trace-123/spans/span-456'
@@ -808,7 +808,7 @@ class TestTracingRoute(unittest.TestCase):
         assert call_kwargs['span_id'] == 'span-456'
 
     def test_get_span_by_id_not_found(self):
-        self.tracing_service.get_span_by_id = MagicMock(
+        self.tracing_service.get_span_by_id = AsyncMock(
             side_effect=GatewayNotFoundError(
                 "Span 'nonexistent' not found in trace 'trace-123'"
             )
@@ -853,7 +853,7 @@ class TestTracingRoute(unittest.TestCase):
                 ),
             ],
         )
-        self.tracing_service.get_span_by_id = MagicMock(return_value=mock_span)
+        self.tracing_service.get_span_by_id = AsyncMock(return_value=mock_span)
 
         response = self.client.get(
             f'{self.project_path}/traces/trace-error/spans/span-error'
@@ -888,7 +888,7 @@ class TestTracingRoute(unittest.TestCase):
             error_count=0,
             error_events=[],
         )
-        self.tracing_service.get_span_by_id = MagicMock(return_value=mock_span)
+        self.tracing_service.get_span_by_id = AsyncMock(return_value=mock_span)
 
         response = self.client.get(
             f'{self.project_path}/traces/trace-no-uuid/spans/span-no-uuid'

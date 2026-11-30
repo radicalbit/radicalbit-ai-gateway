@@ -249,7 +249,7 @@ async def test_startup_loads_served_projects_and_wires_every_trace_exporter(capl
         stack.enter_context(patch.object(app, 'state', State(dict(app.state._state))))
         for target, attribute, value in [
             (server, 'database', database),
-            (server, 'ch_database', MagicMock()),
+            (server, 'ch_database', MagicMock(dispose=AsyncMock())),
             (server, 'start_http_server', MagicMock(return_value=(MagicMock(), None))),
             (server, 'run_alert_window_scheduler', AsyncMock()),
             (server, 'cancel_alert_dispatches', cancel_alert_dispatches),

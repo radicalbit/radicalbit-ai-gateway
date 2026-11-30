@@ -16,7 +16,6 @@ from tests.common.mocked_gateway_config import (
     get_gateway_with_routing,
     get_global_guardrails,
 )
-from tests.common.worker import in_worker
 
 from radicalbit_ai_gateway.db.dao.event_dao import EventDAO
 from radicalbit_ai_gateway.db.dao.request_event_dao import RequestEventDAO
@@ -89,7 +88,7 @@ from radicalbit_ai_gateway.services.key_service import KeyService
 from radicalbit_ai_gateway.utils import BUDGET_MULTIPLIER
 
 
-class EventServiceTest(unittest.TestCase):
+class EventServiceTest(unittest.IsolatedAsyncioTestCase):
     @override
     def setUp(self):
         self.event_dao: MagicMock = MagicMock(spec_set=EventDAO)
@@ -232,7 +231,7 @@ class EventServiceTest(unittest.TestCase):
         )
         self.mocks = [self.event_dao]
 
-    def test_total_counter(self):
+    async def test_total_counter(self):
         def get_api_key_name_side_effect(api_key_uuid, include_groups):
             if api_key_uuid == self.dev_key_uuid:
                 return KeyOut.from_key(
@@ -242,9 +241,9 @@ class EventServiceTest(unittest.TestCase):
                 db_mock.get_sample_key(uuid=self.data_key_uuid, name='data')
             )
 
-        self.event_dao.get_all_counters = MagicMock(return_value=self.counters)
-        self.event_dao.get_tokens_by_model = MagicMock(return_value=self.tokens_counter)
-        self.event_dao.get_last_events = MagicMock(
+        self.event_dao.get_all_counters = AsyncMock(return_value=self.counters)
+        self.event_dao.get_tokens_by_model = AsyncMock(return_value=self.tokens_counter)
+        self.event_dao.get_last_events = AsyncMock(
             return_value={
                 'GUARDRAIL': self.get_last_event_details_guardrail,
                 'FALLBACK': self.get_last_event_details_fallback,
@@ -253,10 +252,10 @@ class EventServiceTest(unittest.TestCase):
         self.key_service.get_key_by_uuid = MagicMock(
             side_effect=get_api_key_name_side_effect
         )
-        self.request_event_dao.get_request_stats_global = MagicMock(
+        self.request_event_dao.get_request_stats_global = AsyncMock(
             return_value=RequestStats()
         )
-        res = in_worker(self.event_service.get_total_counter)(
+        res = await self.event_service.get_total_counter(
             _from=None,
             _to=None,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -287,13 +286,13 @@ class EventServiceTest(unittest.TestCase):
         request_stats=None,
     ):
         """Make the DAOs answer the per-route metric reads for one route."""
-        self.event_dao.get_counters_of_routes = MagicMock(
+        self.event_dao.get_counters_of_routes = AsyncMock(
             return_value={route_name: counters} if counters else {}
         )
-        self.event_dao.get_tokens_by_model_of_routes = MagicMock(
+        self.event_dao.get_tokens_by_model_of_routes = AsyncMock(
             return_value=list(tokens)
         )
-        self.event_dao.get_last_events_of_routes = MagicMock(
+        self.event_dao.get_last_events_of_routes = AsyncMock(
             return_value={
                 route_name: {
                     event_type.value: event for event_type, event in last_events.items()
@@ -302,17 +301,17 @@ class EventServiceTest(unittest.TestCase):
             if last_events
             else {}
         )
-        self.event_dao.get_routing_model_counters_of_routes = MagicMock(
+        self.event_dao.get_routing_model_counters_of_routes = AsyncMock(
             return_value={route_name: list(routing)} if routing else {}
         )
-        self.request_event_dao.get_request_stats_of_routes = MagicMock(
+        self.request_event_dao.get_request_stats_of_routes = AsyncMock(
             return_value={route_name: request_stats} if request_stats else {}
         )
-        self.request_event_dao.get_error_breakdown_of_routes = MagicMock(
+        self.request_event_dao.get_error_breakdown_of_routes = AsyncMock(
             return_value={}
         )
 
-    def test_get_total_counter_per_route(self):
+    async def test_get_total_counter_per_route(self):
         self._mock_route_metrics(
             'route-A',
             counters=self.counters_per_route,
@@ -325,7 +324,7 @@ class EventServiceTest(unittest.TestCase):
                 successful_requests=10, error_requests=1, total_requests=11
             ),
         )
-        res = in_worker(self.event_service.get_total_counter_per_route)(
+        res = await self.event_service.get_total_counter_per_route(
             config=self.gateway_config,
             include_groups=False,
             _from=None,
@@ -365,7 +364,7 @@ class EventServiceTest(unittest.TestCase):
         # Just check the metrics object, not the entire GatewayRouteOut
         assert res[0].metrics == expected_metrics
 
-    def test_get_counter_per_route(self):
+    async def test_get_counter_per_route(self):
         self._mock_route_metrics(
             'route-A',
             counters=self.counters_per_route,
@@ -378,7 +377,7 @@ class EventServiceTest(unittest.TestCase):
                 successful_requests=10, error_requests=1, total_requests=11
             ),
         )
-        res = in_worker(self.event_service.get_counter_per_route)(
+        res = await self.event_service.get_counter_per_route(
             route_name='route-A',
             config=self.gateway_config,
             include_groups=False,
@@ -419,7 +418,7 @@ class EventServiceTest(unittest.TestCase):
         # Just check the metrics object
         assert res.metrics == expected_metrics
 
-    def test_get_latest_n_per_event_type(self):
+    async def test_get_latest_n_per_event_type(self):
         mocked_events = [
             db_mock.get_event_detail(
                 timestamp=dt.datetime(
@@ -464,7 +463,7 @@ class EventServiceTest(unittest.TestCase):
                 event_type='RATE_LIMIT',
             ),
         ]
-        self.event_dao.get_latest_n_per_event_type = MagicMock(
+        self.event_dao.get_latest_n_per_event_type = AsyncMock(
             return_value=mocked_events
         )
         self.key_service.get_names_by_uuids = AsyncMock(
@@ -472,7 +471,7 @@ class EventServiceTest(unittest.TestCase):
                 uuid.UUID('00000000-0000-0000-0000-000000000000'): 'fake-name',
             }
         )
-        res = in_worker(self.event_service.get_latest_n_per_event_type)(
+        res = await self.event_service.get_latest_n_per_event_type(
             self.TEST_PROJECT_UUID,
             self.gateway_config,
             'route-A',
@@ -566,7 +565,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_latest_n_per_event_type_lists_limit_blocks_newest_first(self):
+    async def test_get_latest_n_per_event_type_lists_limit_blocks_newest_first(self):
         """Every limit block, whatever its scope, lands in `limits`, newest
         first and capped at n. A row recorded before limits named their
         scope gets it, and its category, from the event type.
@@ -586,7 +585,7 @@ class EventServiceTest(unittest.TestCase):
             )
 
         budget = {'window_seconds': 86400, 'maximum': 40.0, 'consumption': 40.5}
-        self.event_dao.get_latest_n_per_event_type = MagicMock(
+        self.event_dao.get_latest_n_per_event_type = AsyncMock(
             return_value=[
                 row('GUARDRAIL', 13),
                 row(
@@ -615,7 +614,7 @@ class EventServiceTest(unittest.TestCase):
         )
         self.key_service.get_names_by_uuids = AsyncMock(return_value={key: 'alice'})
 
-        res = in_worker(self.event_service.get_latest_n_per_event_type)(
+        res = await self.event_service.get_latest_n_per_event_type(
             self.TEST_PROJECT_UUID, self.gateway_config, 'route-A', 3, None, None
         )
 
@@ -653,21 +652,23 @@ class EventServiceTest(unittest.TestCase):
             block('RATE_LIMIT', 11, limit_scope='route', category='request_rate'),
         ]
 
-    def test_get_latest_n_per_event_type_limits_present_without_route_limiting(self):
+    async def test_get_latest_n_per_event_type_limits_present_without_route_limiting(
+        self,
+    ):
         """Credential and project limits apply whatever the route config
         says, so `limits` is a list even when the route limits nothing.
         """
-        self.event_dao.get_latest_n_per_event_type = MagicMock(return_value=[])
+        self.event_dao.get_latest_n_per_event_type = AsyncMock(return_value=[])
         self.key_service.get_names_by_uuids = AsyncMock(return_value={})
 
-        res = in_worker(self.event_service.get_latest_n_per_event_type)(
+        res = await self.event_service.get_latest_n_per_event_type(
             self.TEST_PROJECT_UUID, self.gateway_config, 'route-A', 10, None, None
         )
 
         assert res.limits == []
         assert res.model_dump(by_alias=True, exclude_none=True)['limits'] == []
 
-    def test_get_latest_n_per_event_type_duration_limit(self):
+    async def test_get_latest_n_per_event_type_duration_limit(self):
         """AUDIO_DURATION_LIMIT events populate duration_limit when the route
         has duration_limiting configured.
         """
@@ -698,14 +699,14 @@ class EventServiceTest(unittest.TestCase):
                 event_type='AUDIO_DURATION_LIMIT',
             ),
         ]
-        self.event_dao.get_latest_n_per_event_type = MagicMock(
+        self.event_dao.get_latest_n_per_event_type = AsyncMock(
             return_value=mocked_events
         )
         self.key_service.get_names_by_uuids = AsyncMock(
             return_value={api_key_uuid: 'fake-name'}
         )
 
-        res = in_worker(self.event_service.get_latest_n_per_event_type)(
+        res = await self.event_service.get_latest_n_per_event_type(
             self.TEST_PROJECT_UUID,
             config,
             'route-duration',
@@ -726,7 +727,7 @@ class EventServiceTest(unittest.TestCase):
             )
         ]
 
-    def test_get_chart_data_multiple_groups(self):
+    async def test_get_chart_data_multiple_groups(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         uuid_1 = '550e8400-e29b-41d4-a716-446655440001'
@@ -751,7 +752,7 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=mocked_chart_data)
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=mocked_chart_data)
         self.group_service.get_names_by_uuids = AsyncMock(
             return_value={
                 UUID(uuid_1): 'group-1',
@@ -759,7 +760,7 @@ class EventServiceTest(unittest.TestCase):
             }
         )
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=base_time - dt.timedelta(hours=1),
             _to=base_time + dt.timedelta(hours=11),
@@ -816,7 +817,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_chart_data_missing_timestamps(self):
+    async def test_get_chart_data_missing_timestamps(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         uuid_1 = '660e8400-e29b-41d4-a716-446655440001'
@@ -838,7 +839,7 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=mocked_chart_data)
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=mocked_chart_data)
         self.key_service.get_names_by_uuids = AsyncMock(
             return_value={
                 UUID(uuid_1): 'key-1',
@@ -846,7 +847,7 @@ class EventServiceTest(unittest.TestCase):
             }
         )
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=base_time,
             _to=base_time + dt.timedelta(hours=3),
@@ -871,7 +872,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_chart_data_single_group(self):
+    async def test_get_chart_data_single_group(self):
         base_time = dt.datetime(2025, 1, 8, 0, 0, 0, tzinfo=dt.timezone.utc)
 
         uuid_1 = '770e8400-e29b-41d4-a716-446655440001'
@@ -887,14 +888,14 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=mocked_chart_data)
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=mocked_chart_data)
         self.key_service.get_names_by_uuids = AsyncMock(
             return_value={
                 UUID(uuid_1): 'api-key-1',
             }
         )
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=base_time,
             _to=base_time + dt.timedelta(days=3),
@@ -915,12 +916,12 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_chart_data_empty(self):
+    async def test_get_chart_data_empty(self):
         base_time = dt.datetime(2025, 1, 8, 0, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=[])
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=[])
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=base_time,
             _to=base_time + dt.timedelta(days=7),
@@ -933,13 +934,13 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_chart_data_empty_no_from(self):
+    async def test_get_chart_data_empty_no_from(self):
         """Test that empty chart data with _from=None returns early without error."""
         base_time = dt.datetime(2025, 1, 8, 0, 0, 0, tzinfo=dt.timezone.utc)
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=[])
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=[])
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=None,
             _to=base_time + dt.timedelta(days=7),
@@ -952,7 +953,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_chart_data_no_from(self):
+    async def test_get_chart_data_no_from(self):
         base_time = dt.datetime(2025, 1, 6, 0, 0, 0, tzinfo=dt.timezone.utc)
 
         uuid_1 = '880e8400-e29b-41d4-a716-446655440001'
@@ -973,7 +974,7 @@ class EventServiceTest(unittest.TestCase):
                 total_cost=75.0,
             ),
         ]
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=mocked_chart_data)
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=mocked_chart_data)
         self.key_service.get_names_by_uuids = AsyncMock(
             return_value={
                 UUID(uuid_1): 'api-key-1',
@@ -981,7 +982,7 @@ class EventServiceTest(unittest.TestCase):
             }
         )
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=None,
             _to=base_time + dt.timedelta(days=7),
@@ -1006,7 +1007,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_costs_chart_data_by_route_api_key(self):
+    async def test_get_costs_chart_data_by_route_api_key(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         key_uuid = '550e8400-e29b-41d4-a716-446655440001'
 
@@ -1023,11 +1024,11 @@ class EventServiceTest(unittest.TestCase):
                 bucket=base_time, group_by_value='route-B', total_cost=200.0
             ),
         ]
-        self.event_dao.get_costs_chart_data_by_route = MagicMock(
+        self.event_dao.get_costs_chart_data_by_route = AsyncMock(
             return_value=mocked_chart_data
         )
 
-        res = in_worker(self.event_service.get_costs_chart_data_by_route)(
+        res = await self.event_service.get_costs_chart_data_by_route(
             entity_column='API_KEY_UUID',
             entity_value=key_uuid,
             route_names=['route-A', 'route-B'],
@@ -1058,10 +1059,10 @@ class EventServiceTest(unittest.TestCase):
         assert route_b.data[1] == 200.0
         assert res.total == 350.0
 
-    def test_get_costs_chart_data_by_route_empty(self):
-        self.event_dao.get_costs_chart_data_by_route = MagicMock(return_value=[])
+    async def test_get_costs_chart_data_by_route_empty(self):
+        self.event_dao.get_costs_chart_data_by_route = AsyncMock(return_value=[])
 
-        res = in_worker(self.event_service.get_costs_chart_data_by_route)(
+        res = await self.event_service.get_costs_chart_data_by_route(
             entity_column='GROUP_UUID',
             entity_value='550e8400-e29b-41d4-a716-446655440001',
             route_names=None,
@@ -1074,7 +1075,7 @@ class EventServiceTest(unittest.TestCase):
             granularity='weeks', timestamp=[], data=[], total=0.0
         )
 
-    def test_get_chart_data_multiple_models(self):
+    async def test_get_chart_data_multiple_models(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_chart_data = [
@@ -1096,9 +1097,9 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_costs_chart_data = MagicMock(return_value=mocked_chart_data)
+        self.event_dao.get_costs_chart_data = AsyncMock(return_value=mocked_chart_data)
 
-        res = in_worker(self.event_service.get_costs_chart_data)(
+        res = await self.event_service.get_costs_chart_data(
             route_names=['rb-gateway'],
             _from=base_time - dt.timedelta(hours=1),
             _to=base_time + dt.timedelta(hours=11),
@@ -1153,7 +1154,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_token_chart_data(self):
+    async def test_get_token_chart_data(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_token_chart_data = [
@@ -1174,14 +1175,14 @@ class EventServiceTest(unittest.TestCase):
                 total_tokens=75,
             ),
         ]
-        self.event_dao.get_token_chart_data = MagicMock(
+        self.event_dao.get_token_chart_data = AsyncMock(
             return_value=mocked_token_chart_data
         )
 
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.event_service.get_token_chart_data(
+        res = await self.event_service.get_token_chart_data(
             self.TEST_PROJECT_UUID, ['rb-gateway'], _from, _to, 'hours'
         )
 
@@ -1198,14 +1199,14 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_token_chart_data_empty(self):
+    async def test_get_token_chart_data_empty(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.event_dao.get_token_chart_data = MagicMock(return_value=[])
+        self.event_dao.get_token_chart_data = AsyncMock(return_value=[])
 
         _from = base_time
         _to = base_time + dt.timedelta(hours=2)
 
-        res = self.event_service.get_token_chart_data(
+        res = await self.event_service.get_token_chart_data(
             self.TEST_PROJECT_UUID, ['rb-gateway'], _from, _to, 'hours'
         )
 
@@ -1214,7 +1215,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_all_routes_costs(self):
+    async def test_get_all_routes_costs(self):
         # Mock batch DAO methods
         mock_route_costs = [
             RouteCostData(
@@ -1258,14 +1259,14 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_all_routes_summary_costs = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(
             return_value=mock_route_costs
         )
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=mock_detailed_breakdowns
         )
 
-        res = self.event_service.get_all_routes_costs(
+        res = await self.event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=False,
@@ -1333,21 +1334,21 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_total_counter_forwards_tags_to_both_daos(self):
+    async def test_get_total_counter_forwards_tags_to_both_daos(self):
         """get_total_counter blends EventDAO and RequestEventDAO calls; both
         must receive the same tags filter.
         """
-        self.event_dao.get_all_counters = MagicMock(return_value=Counters())
-        self.event_dao.get_tokens_by_model = MagicMock(return_value=[])
-        self.event_dao.get_last_events = MagicMock(return_value={})
-        self.event_dao.get_routing_model_counters = MagicMock(return_value=[])
-        self.request_event_dao.get_request_stats_global = MagicMock(
+        self.event_dao.get_all_counters = AsyncMock(return_value=Counters())
+        self.event_dao.get_tokens_by_model = AsyncMock(return_value=[])
+        self.event_dao.get_last_events = AsyncMock(return_value={})
+        self.event_dao.get_routing_model_counters = AsyncMock(return_value=[])
+        self.request_event_dao.get_request_stats_global = AsyncMock(
             return_value=RequestStats()
         )
-        self.request_event_dao.get_error_breakdown = MagicMock(return_value=[])
+        self.request_event_dao.get_error_breakdown = AsyncMock(return_value=[])
 
         tags = ['env=prod', 'cost_center=retail']
-        in_worker(self.event_service.get_total_counter)(
+        await self.event_service.get_total_counter(
             project_uuid=self.TEST_PROJECT_UUID,
             config=self.gateway_config,
             _from=None,
@@ -1372,15 +1373,15 @@ class EventServiceTest(unittest.TestCase):
             tags=tags,
         )
 
-    def test_get_all_routes_costs_empty(self):
+    async def test_get_all_routes_costs_empty(self):
         # Mock batch DAO methods - return empty lists (no routes with events)
-        self.event_dao.get_all_routes_summary_costs = MagicMock(return_value=[])
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(return_value=[])
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=[]
         )
 
         tags = ['env=prod', 'cost_center=retail']
-        res = self.event_service.get_all_routes_costs(
+        res = await self.event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=False,
@@ -1426,7 +1427,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_all_routes_costs_partial_routes_with_events(self):
+    async def test_get_all_routes_costs_partial_routes_with_events(self):
         """Test when some configured routes have no events"""
 
         # Only route-A has events, route-B doesn't
@@ -1456,14 +1457,14 @@ class EventServiceTest(unittest.TestCase):
             # route-B not in list - no events
         ]
 
-        self.event_dao.get_all_routes_summary_costs = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(
             return_value=mock_route_costs
         )
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=mock_detailed_breakdowns
         )
 
-        res = self.event_service.get_all_routes_costs(
+        res = await self.event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=False,
@@ -1520,7 +1521,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_all_routes_costs_with_saved_tokens_flag(self):
+    async def test_get_all_routes_costs_with_saved_tokens_flag(self):
         """Test that _with_saved_tokens correctly populates token fields for routes without events"""
 
         # Only route-A has events
@@ -1550,14 +1551,14 @@ class EventServiceTest(unittest.TestCase):
             # route-B not in list - no events
         ]
 
-        self.event_dao.get_all_routes_summary_costs = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(
             return_value=mock_route_costs
         )
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=mock_detailed_breakdowns
         )
 
-        res = self.event_service.get_all_routes_costs(
+        res = await self.event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=True,
@@ -1618,7 +1619,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_all_routes_costs_no_cache_on_route(self):
+    async def test_get_all_routes_costs_no_cache_on_route(self):
         """Test that routes without caching have None for cache fields"""
         # Create a gateway config with one route with cache and one without
         gw_with_cache = get_default_gateway_with_caching(route_name='route-with-cache')
@@ -1643,12 +1644,12 @@ class EventServiceTest(unittest.TestCase):
         )
 
         # Mock batch DAO methods - return empty lists (no routes with events)
-        self.event_dao.get_all_routes_summary_costs = MagicMock(return_value=[])
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(return_value=[])
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=[]
         )
 
-        res = event_service.get_all_routes_costs(
+        res = await event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=False,
@@ -1706,7 +1707,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_all_routes_costs_with_events_but_no_cache(self):
+    async def test_get_all_routes_costs_with_events_but_no_cache(self):
         """Test that routes with events but no caching have None for cache fields"""
         # Create a gateway config with one route with cache and one without
         gw_with_cache = get_default_gateway_with_caching(route_name='route-with-cache')
@@ -1775,14 +1776,14 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_all_routes_summary_costs = MagicMock(
+        self.event_dao.get_all_routes_summary_costs = AsyncMock(
             return_value=mock_route_costs
         )
-        self.event_dao.get_all_routes_detailed_cost_breakdown = MagicMock(
+        self.event_dao.get_all_routes_detailed_cost_breakdown = AsyncMock(
             return_value=mock_detailed_breakdowns
         )
 
-        res = event_service.get_all_routes_costs(
+        res = await event_service.get_all_routes_costs(
             _from=None,
             _to=None,
             _with_saved_tokens=True,
@@ -1851,7 +1852,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_invocation_chart_data_with_models(self):
+    async def test_get_invocation_chart_data_with_models(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_invocation_data = [
@@ -1871,11 +1872,11 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_invocation_chart_data = MagicMock(
+        self.event_dao.get_invocation_chart_data = AsyncMock(
             return_value=mocked_invocation_data
         )
 
-        res = self.event_service.get_invocation_chart_data(
+        res = await self.event_service.get_invocation_chart_data(
             route_names=['route-A'],
             _from=base_time - dt.timedelta(hours=1),
             _to=base_time + dt.timedelta(hours=11),
@@ -1903,7 +1904,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_invocation_chart_data_without_models(self):
+    async def test_get_invocation_chart_data_without_models(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_invocation_data = [
@@ -1915,11 +1916,11 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_invocation_chart_data = MagicMock(
+        self.event_dao.get_invocation_chart_data = AsyncMock(
             return_value=mocked_invocation_data
         )
 
-        res = self.event_service.get_invocation_chart_data(
+        res = await self.event_service.get_invocation_chart_data(
             route_names=['route-A'],
             _from=base_time,
             _to=base_time + dt.timedelta(hours=2),
@@ -1937,11 +1938,11 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_invocation_chart_data_empty(self):
-        self.event_dao.get_invocation_chart_data = MagicMock(return_value=[])
+    async def test_get_invocation_chart_data_empty(self):
+        self.event_dao.get_invocation_chart_data = AsyncMock(return_value=[])
 
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        res = self.event_service.get_invocation_chart_data(
+        res = await self.event_service.get_invocation_chart_data(
             route_names=['route-A'],
             _from=base_time,
             _to=base_time + dt.timedelta(hours=2),
@@ -1954,7 +1955,7 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_get_invocation_chart_data_no_from(self):
+    async def test_get_invocation_chart_data_no_from(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         mocked_invocation_data = [
@@ -1966,11 +1967,11 @@ class EventServiceTest(unittest.TestCase):
             ),
         ]
 
-        self.event_dao.get_invocation_chart_data = MagicMock(
+        self.event_dao.get_invocation_chart_data = AsyncMock(
             return_value=mocked_invocation_data
         )
 
-        res = self.event_service.get_invocation_chart_data(
+        res = await self.event_service.get_invocation_chart_data(
             route_names=['route-A'],
             _from=None,
             _to=base_time + dt.timedelta(hours=1),
@@ -1991,20 +1992,20 @@ class EventServiceTest(unittest.TestCase):
         )
         assert res == expected
 
-    def test_total_counter_with_routing(self):
-        self.event_dao.get_all_counters = MagicMock(
+    async def test_total_counter_with_routing(self):
+        self.event_dao.get_all_counters = AsyncMock(
             return_value=Counters(routing_value=5)
         )
-        self.event_dao.get_tokens_by_model = MagicMock(return_value=[])
-        self.event_dao.get_last_events = MagicMock(return_value={})
-        self.event_dao.get_routing_model_counters = MagicMock(
+        self.event_dao.get_tokens_by_model = AsyncMock(return_value=[])
+        self.event_dao.get_last_events = AsyncMock(return_value={})
+        self.event_dao.get_routing_model_counters = AsyncMock(
             return_value=self.routing_model_counters
         )
-        self.request_event_dao.get_request_stats_global = MagicMock(
+        self.request_event_dao.get_request_stats_global = AsyncMock(
             return_value=RequestStats()
         )
 
-        res = self.event_service_routing.get_total_counter(
+        res = await self.event_service_routing.get_total_counter(
             _from=None,
             _to=None,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2025,18 +2026,18 @@ class EventServiceTest(unittest.TestCase):
         assert res.fallbacks is None
         assert res.guardrails is None
 
-    def test_total_counter_with_routing_no_events(self):
-        self.event_dao.get_all_counters = MagicMock(
+    async def test_total_counter_with_routing_no_events(self):
+        self.event_dao.get_all_counters = AsyncMock(
             return_value=Counters(routing_value=0)
         )
-        self.event_dao.get_tokens_by_model = MagicMock(return_value=[])
-        self.event_dao.get_last_events = MagicMock(return_value={})
-        self.event_dao.get_routing_model_counters = MagicMock(return_value=[])
-        self.request_event_dao.get_request_stats_global = MagicMock(
+        self.event_dao.get_tokens_by_model = AsyncMock(return_value=[])
+        self.event_dao.get_last_events = AsyncMock(return_value={})
+        self.event_dao.get_routing_model_counters = AsyncMock(return_value=[])
+        self.request_event_dao.get_request_stats_global = AsyncMock(
             return_value=RequestStats()
         )
 
-        res = self.event_service_routing.get_total_counter(
+        res = await self.event_service_routing.get_total_counter(
             _from=None,
             _to=None,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2047,7 +2048,7 @@ class EventServiceTest(unittest.TestCase):
         assert res.routing.value == 0
         assert res.routing.model_invocations == []
 
-    def test_get_counter_per_route_with_routing(self):
+    async def test_get_counter_per_route_with_routing(self):
         self._mock_route_metrics(
             'route-R',
             counters=Counters(routing_value=5),
@@ -2057,7 +2058,7 @@ class EventServiceTest(unittest.TestCase):
             ),
         )
 
-        res = self.event_service_routing.get_counter_per_route(
+        res = await self.event_service_routing.get_counter_per_route(
             route_name='route-R',
             config=self.gateway_config_with_routing,
             include_groups=False,
@@ -2084,10 +2085,10 @@ class EventServiceTest(unittest.TestCase):
         assert res.metrics.fallbacks is None
         assert res.metrics.guardrails is None
 
-    def test_get_most_expensive_route_returns_none_when_no_route(self):
-        self.event_dao.get_most_expensive_route = MagicMock(return_value=None)
+    async def test_get_most_expensive_route_returns_none_when_no_route(self):
+        self.event_dao.get_most_expensive_route = AsyncMock(return_value=None)
 
-        res = self.event_service.get_most_expensive_route(
+        res = await self.event_service.get_most_expensive_route(
             _from=dt.datetime(2025, 1, 1, tzinfo=dt.timezone.utc),
             _to=dt.datetime(2025, 1, 2, tzinfo=dt.timezone.utc),
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2096,16 +2097,16 @@ class EventServiceTest(unittest.TestCase):
 
         assert res is None
 
-    def test_get_most_expensive_route_empty_chart_data(self):
-        self.event_dao.get_most_expensive_route = MagicMock(
+    async def test_get_most_expensive_route_empty_chart_data(self):
+        self.event_dao.get_most_expensive_route = AsyncMock(
             return_value=MostExpensiveRoute(route_name='route-A', total_cost=100.0)
         )
-        self.event_dao.get_cost_chart_data = MagicMock(return_value=[])
+        self.event_dao.get_cost_chart_data = AsyncMock(return_value=[])
 
         _from = dt.datetime(2025, 1, 1, tzinfo=dt.timezone.utc)
         _to = dt.datetime(2025, 1, 2, tzinfo=dt.timezone.utc)
 
-        res = self.event_service.get_most_expensive_route(
+        res = await self.event_service.get_most_expensive_route(
             _from=_from,
             _to=_to,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2119,8 +2120,8 @@ class EventServiceTest(unittest.TestCase):
         assert res.chart.timestamp == []
         assert res.chart.data == []
 
-    def test_get_most_expensive_route_with_chart_data(self):
-        self.event_dao.get_most_expensive_route = MagicMock(
+    async def test_get_most_expensive_route_with_chart_data(self):
+        self.event_dao.get_most_expensive_route = AsyncMock(
             return_value=MostExpensiveRoute(route_name='route-A', total_cost=600.0)
         )
 
@@ -2130,7 +2131,7 @@ class EventServiceTest(unittest.TestCase):
 
         # 3-hour range -> granularity='hours', 4 buckets; bucket 1 has no data.
         # increment = ((300 - 200) / 200) * 100 = 50.0 over the last two buckets
-        self.event_dao.get_cost_chart_data = MagicMock(
+        self.event_dao.get_cost_chart_data = AsyncMock(
             return_value=[
                 MostExpensiveChartData(bucket=buckets[0], cost=100),
                 MostExpensiveChartData(bucket=buckets[2], cost=200),
@@ -2138,7 +2139,7 @@ class EventServiceTest(unittest.TestCase):
             ]
         )
 
-        res = self.event_service.get_most_expensive_route(
+        res = await self.event_service.get_most_expensive_route(
             _from=_from,
             _to=_to,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2153,8 +2154,8 @@ class EventServiceTest(unittest.TestCase):
         assert res.chart.data == [100, 0, 200, 300]
         assert res.increment_percentage == 50.0
 
-    def test_get_most_expensive_route_no_date_filters(self):
-        self.event_dao.get_most_expensive_route = MagicMock(
+    async def test_get_most_expensive_route_no_date_filters(self):
+        self.event_dao.get_most_expensive_route = AsyncMock(
             return_value=MostExpensiveRoute(route_name='route-A', total_cost=50.0)
         )
 
@@ -2162,9 +2163,9 @@ class EventServiceTest(unittest.TestCase):
         chart_points = [
             MostExpensiveChartData(bucket=bucket, cost=50),
         ]
-        self.event_dao.get_cost_chart_data = MagicMock(return_value=chart_points)
+        self.event_dao.get_cost_chart_data = AsyncMock(return_value=chart_points)
 
-        res = self.event_service.get_most_expensive_route(
+        res = await self.event_service.get_most_expensive_route(
             _from=None,
             _to=None,
             project_uuid=self.TEST_PROJECT_UUID,
@@ -2433,7 +2434,9 @@ class TestDecisionModelsUsage:
             group_service=MagicMock(spec_set=GroupService),
         )
 
-    def test_summary_costs_without_decision_routes_have_no_decision_breakdown(self):
+    async def test_summary_costs_without_decision_routes_have_no_decision_breakdown(
+        self,
+    ):
         event_dao = MagicMock(spec_set=EventDAO)
         event_dao.get_summary_costs.return_value = CostData(
             input_cost=0.0, output_cost=0.0, total_cost=0.0
@@ -2442,7 +2445,7 @@ class TestDecisionModelsUsage:
             chat_input_direct=1.0
         )
 
-        res = self._service(event_dao).get_summary_costs(
+        res = await self._service(event_dao).get_summary_costs(
             project_uuid=uuid.uuid4(),
             config=self._config(),
             route_names=['chat'],
@@ -2451,7 +2454,9 @@ class TestDecisionModelsUsage:
         assert res.decision_models is None
 
     @pytest.mark.parametrize('spend', [0.0, 0.25])
-    def test_all_routes_costs_show_decision_spend_only_where_configured(self, spend):
+    async def test_all_routes_costs_show_decision_spend_only_where_configured(
+        self, spend
+    ):
         event_dao = MagicMock(spec_set=EventDAO)
         event_dao.get_all_routes_summary_costs.return_value = []
         event_dao.get_all_routes_detailed_cost_breakdown.return_value = (
@@ -2460,7 +2465,7 @@ class TestDecisionModelsUsage:
             else []
         )
 
-        res = self._service(event_dao).get_all_routes_costs(
+        res = await self._service(event_dao).get_all_routes_costs(
             project_uuid=uuid.uuid4(), config=self._config()
         )
 

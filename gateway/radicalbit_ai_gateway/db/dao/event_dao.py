@@ -3,7 +3,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi_pagination import Page, Params
-from fastapi_pagination.ext.sqlalchemy import paginate
+from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import Float, Row, String, and_, desc, func as F, literal, select
 from sqlalchemy.sql import ColumnElement
 
@@ -299,7 +299,7 @@ class EventDAO:
     ) -> None:
         add_tags_filter(conditions, self.T.c['TAGS'], tags=tags)
 
-    def get_all_counters(
+    async def get_all_counters(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -315,8 +315,8 @@ class EventDAO:
         if _to:
             conditions.append(T.c['TIMESTAMP'] <= _to)
         stmt = select(*self._get_metric_columns()).where(*conditions).select_from(Event)
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             if res is None:
                 return Counters()
             return Counters.model_validate(res)
@@ -340,7 +340,7 @@ class EventDAO:
             conditions.append(T.c['TIMESTAMP'] <= _to)
         return conditions
 
-    def get_counters_of_routes(
+    async def get_counters_of_routes(
         self,
         project_uuid: UUID,
         route_names: list[str],
@@ -361,11 +361,11 @@ class EventDAO:
             .group_by(T.c['ROUTE_NAME'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         return {row.route_name: Counters.model_validate(row) for row in rows}
 
-    def get_all_counters_by_route(
+    async def get_all_counters_by_route(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -373,7 +373,7 @@ class EventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> Counters:
-        counters = self.get_counters_of_routes(
+        counters = await self.get_counters_of_routes(
             project_uuid, [route_name], _from, _to, tags=tags
         )
         return counters.get(route_name, Counters())
@@ -426,7 +426,7 @@ class EventDAO:
         elif event_type == EventType.FALLBACK:
             last_events['FALLBACK'] = LastEventFallback.model_validate(fields)
 
-    def get_last_events(
+    async def get_last_events(
         self,
         project_uuid: UUID,
         event_types: list[str],
@@ -456,13 +456,13 @@ class EventDAO:
             .group_by(T.c['EVENT_TYPE'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         for event_type, values in rows:
             self._add_last_event(last_events, event_type, values)
         return last_events
 
-    def get_last_event(
+    async def get_last_event(
         self,
         project_uuid: UUID,
         event_type: str,
@@ -470,12 +470,12 @@ class EventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> LastEventFallback | LastEventGuardrail | None:
-        last_events = self.get_last_events(
+        last_events = await self.get_last_events(
             project_uuid, [event_type], _from, _to, tags=tags
         )
         return _last_event_of_type(last_events, event_type)
 
-    def get_last_events_of_routes(
+    async def get_last_events_of_routes(
         self,
         project_uuid: UUID,
         event_types: list[str],
@@ -500,8 +500,8 @@ class EventDAO:
             .group_by(T.c['ROUTE_NAME'], T.c['EVENT_TYPE'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         last_events_of_routes: dict[str, LastEvents] = {}
         for route_name, event_type, values in rows:
             self._add_last_event(
@@ -509,7 +509,7 @@ class EventDAO:
             )
         return last_events_of_routes
 
-    def get_last_event_route(
+    async def get_last_event_route(
         self,
         project_uuid: UUID,
         event_type: str,
@@ -518,12 +518,12 @@ class EventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> LastEventFallback | LastEventGuardrail | None:
-        last_events = self.get_last_events_of_routes(
+        last_events = await self.get_last_events_of_routes(
             project_uuid, [event_type], [route_name], _from, _to, tags=tags
         )
         return _last_event_of_type(last_events.get(route_name, {}), event_type)
 
-    def get_routing_model_counters(
+    async def get_routing_model_counters(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -550,8 +550,8 @@ class EventDAO:
             .group_by(T.c['ROUTING_SELECTED_MODEL_ID'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 ModelInvocationCounter.model_validate(
                     dict(zip(['model_id', 'value'], row))
@@ -559,7 +559,7 @@ class EventDAO:
                 for row in res
             ]
 
-    def get_tokens_by_model(
+    async def get_tokens_by_model(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -586,14 +586,14 @@ class EventDAO:
             .group_by(T.c['EVENT_TYPE'], T.c['ROUTE_NAME'], self.T.c['MODEL_ID'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 TokensCounter.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_tokens_by_model_of_routes(
+    async def get_tokens_by_model_of_routes(
         self,
         project_uuid: UUID,
         route_names: list[str],
@@ -618,14 +618,14 @@ class EventDAO:
             .group_by(T.c['EVENT_TYPE'], T.c['ROUTE_NAME'], self.T.c['MODEL_ID'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
         return [
             TokensCounter.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
             for row_tuple in res
         ]
 
-    def get_tokens_by_model_per_route(
+    async def get_tokens_by_model_per_route(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -633,11 +633,11 @@ class EventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> list[TokensCounter]:
-        return self.get_tokens_by_model_of_routes(
+        return await self.get_tokens_by_model_of_routes(
             project_uuid, [route_name], _from, _to, tags=tags
         )
 
-    def get_routing_model_counters_of_routes(
+    async def get_routing_model_counters_of_routes(
         self,
         project_uuid: UUID,
         route_names: list[str],
@@ -664,15 +664,15 @@ class EventDAO:
             .select_from(Event)
         )
         counters: dict[str, list[ModelInvocationCounter]] = {}
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         for route_name, model_id, value in rows:
             counters.setdefault(route_name, []).append(
                 ModelInvocationCounter(model_id=model_id, value=value)
             )
         return counters
 
-    def get_latest_n_per_event_type(
+    async def get_latest_n_per_event_type(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -763,14 +763,14 @@ class EventDAO:
             .where(subquery_stmt.c.row_num <= n)
             .order_by(subquery_stmt.c.event_type.asc(), desc(subquery_stmt.c.timestamp))
         )
-        with self.db.begin_session() as session:
-            res = session.execute(final_stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(final_stmt)).all()
             return [
                 EventDetails.model_validate(dict(zip(field_names, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_costs_chart_data(
+    async def get_costs_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -821,14 +821,14 @@ class EventDAO:
             .order_by('bucket', 'group_by_value')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 CostChartDataPoint.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_costs_chart_data_by_route(
+    async def get_costs_chart_data_by_route(
         self,
         project_uuid: UUID,
         entity_column: Literal['API_KEY_UUID', 'GROUP_UUID', 'MODEL_ID'],
@@ -872,14 +872,14 @@ class EventDAO:
             .group_by('bucket', route_col)
             .order_by('bucket', 'group_by_value')
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 CostChartDataPoint.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_cost_breakdown_by_entity(
+    async def get_cost_breakdown_by_entity(
         self,
         project_uuid: UUID,
         entity_column: Literal['API_KEY_UUID', 'GROUP_UUID', 'MODEL_ID'],
@@ -915,14 +915,14 @@ class EventDAO:
             .group_by(route_col)
             .order_by(route_col)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 RouteCostBreakdown.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_invocation_chart_data(
+    async def get_invocation_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -978,8 +978,8 @@ class EventDAO:
                 .order_by('bucket')
             )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 InvocationChartDataPoint.model_validate(
                     dict(zip(FIELD_NAMES, row_tuple))
@@ -998,7 +998,7 @@ class EventDAO:
         """Read one ATTRIBUTES entry, '' when the event has no such key."""
         return F.arrayElement(self.ATTRIBUTES, key)
 
-    def get_request_summaries(
+    async def get_request_summaries(
         self,
         project_uuid: UUID,
         request_uuids: list[str],
@@ -1059,15 +1059,15 @@ class EventDAO:
             .group_by(T.c['REQUEST_UUID'])
         )
 
-        with self.db.begin_session() as session:
+        async with self.db.begin_session() as session:
             return {
                 str(row[0]): EventsSummary.model_validate(
                     {c.name: value for c, value in zip(columns, row[1:])}
                 )
-                for row in session.execute(stmt).all()
+                for row in (await session.execute(stmt)).all()
             }
 
-    def get_summary_costs(
+    async def get_summary_costs(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1149,11 +1149,11 @@ class EventDAO:
                     ]
                 )
         stmt = select(*columns).where(*conditions).select_from(Event)
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             return CostData.model_validate(res)
 
-    def get_token_chart_data(
+    async def get_token_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1196,14 +1196,14 @@ class EventDAO:
             .order_by('bucket', T.c['EVENT_TYPE'])
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 TokenChartDataPoint.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_semantic_cache_details(
+    async def get_semantic_cache_details(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1270,11 +1270,11 @@ class EventDAO:
                 T.c['TIMESTAMP'] <= _to,
             )
         stmt = select(*columns).where(*conditions)
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             return SemanticCacheCostData.model_validate(res)
 
-    def get_detailed_cost_breakdown(
+    async def get_detailed_cost_breakdown(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1298,11 +1298,11 @@ class EventDAO:
             .where(*conditions)
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             return DetailedCostBreakdown.model_validate(res)
 
-    def get_all_routes_detailed_cost_breakdown(
+    async def get_all_routes_detailed_cost_breakdown(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -1330,8 +1330,8 @@ class EventDAO:
             .select_from(Event)
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             field_names = [
                 'route_name',
                 'chat_input_direct',
@@ -1354,7 +1354,7 @@ class EventDAO:
                 for row in res
             ]
 
-    def get_all_routes_summary_costs(
+    async def get_all_routes_summary_costs(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -1487,8 +1487,8 @@ class EventDAO:
             .group_by(T.c['ROUTE_NAME'])
             .select_from(Event)
         )
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             field_names = [
                 'route_name',
                 'input_cost',
@@ -1518,7 +1518,7 @@ class EventDAO:
                 RouteCostData.model_validate(dict(zip(field_names, row))) for row in res
             ]
 
-    def get_most_expensive_route(
+    async def get_most_expensive_route(
         self,
         project_uuid: UUID,
         configured_routes: list[str],
@@ -1553,13 +1553,13 @@ class EventDAO:
             .limit(1)
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(route_stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(route_stmt)).first()
             if res is None:
                 return None
             return MostExpensiveRoute.model_validate(dict(zip(FIELD_NAMES, res)))
 
-    def get_cost_chart_data(
+    async def get_cost_chart_data(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -1600,14 +1600,14 @@ class EventDAO:
             .order_by('bucket')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 MostExpensiveChartData.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
             ]
 
-    def get_mcp_key_usage_paginated(
+    async def get_mcp_key_usage_paginated(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1659,9 +1659,9 @@ class EventDAO:
             )
         )
 
-        with self.db.begin_session() as session:
+        async with self.db.begin_session() as session:
             # unique=False: every row is one key, so there is nothing to dedup.
-            return paginate(session, stmt, params, unique=False)
+            return await apaginate(session, stmt, params, unique=False)
 
     def _mcp_entity_column(self, entity_column: McpSeriesColumn) -> ColumnElement[Any]:
         """Read an entity column as text, so it groups and compares as a string.
@@ -1675,7 +1675,7 @@ class EventDAO:
             return column
         return F.cast(column, String)
 
-    def _bucket_mcp_invocations(
+    async def _bucket_mcp_invocations(
         self,
         series_expr: ColumnElement[Any],
         conditions: list[ColumnElement[Any]],
@@ -1707,8 +1707,8 @@ class EventDAO:
             .order_by('bucket', 'group_by_value')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 InvocationChartDataPoint.model_validate(
                     dict(zip(FIELD_NAMES, row_tuple))
@@ -1716,7 +1716,7 @@ class EventDAO:
                 for row_tuple in res
             ]
 
-    def get_mcp_server_chart_data(
+    async def get_mcp_server_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1743,14 +1743,14 @@ class EventDAO:
             _to=_to,
             tags=tags,
         )
-        return self._bucket_mcp_invocations(
+        return await self._bucket_mcp_invocations(
             series_expr=self._mcp_entity_column(MCP_ENTITY_COLUMNS[group_by]),
             conditions=conditions,
             granularity=granularity,
             timezone_offset_seconds=timezone_offset_seconds,
         )
 
-    def get_mcp_server_chart_data_by_entity(
+    async def get_mcp_server_chart_data_by_entity(
         self,
         project_uuid: UUID,
         entity_column: McpEntityColumn,
@@ -1788,14 +1788,14 @@ class EventDAO:
             tags=tags,
         )
         conditions.append(entity_expr == entity_value)
-        return self._bucket_mcp_invocations(
+        return await self._bucket_mcp_invocations(
             series_expr=self._mcp_entity_column(series_column or entity_column),
             conditions=conditions,
             granularity=granularity,
             timezone_offset_seconds=timezone_offset_seconds,
         )
 
-    def get_request_events(
+    async def get_request_events(
         self,
         project_uuid: UUID,
         request_uuid: UUID,
@@ -1846,8 +1846,8 @@ class EventDAO:
             .order_by(T.c['TIMESTAMP'])
         )
 
-        with self.db.begin_session() as session:
-            events = [row._asdict() for row in session.execute(stmt).all()]
+        async with self.db.begin_session() as session:
+            events = [row._asdict() for row in (await session.execute(stmt)).all()]
         for event in events:
             event['attributes'] = {
                 k: v for k, v in event['attributes'].items() if k != 'parameters'

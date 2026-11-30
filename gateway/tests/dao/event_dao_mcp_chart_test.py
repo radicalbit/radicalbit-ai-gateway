@@ -97,7 +97,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
         super().setUpClass()
         cls.event_dao = EventDAO(cls.db)
 
-    def grouped(
+    async def grouped(
         self,
         group_by: Literal['services', 'groups', 'keys'] = 'services',
         granularity: Granularity = 'hours',
@@ -108,7 +108,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
         timezone_offset_seconds: int = 0,
     ) -> list[tuple[int, str, int]]:
         return buckets(
-            self.event_dao.get_mcp_server_chart_data(
+            await self.event_dao.get_mcp_server_chart_data(
                 project_uuid=PROJECT_A,
                 route_names=route_names,
                 _from=_from,
@@ -120,7 +120,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             )
         )
 
-    def drilled(
+    async def drilled(
         self,
         entity_column: McpEntityColumn = 'MCP_ALIAS',
         entity_value: str = 'files',
@@ -133,7 +133,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
         series_column: McpSeriesColumn | None = None,
     ) -> list[tuple[int, str, int]]:
         return buckets(
-            self.event_dao.get_mcp_server_chart_data_by_entity(
+            await self.event_dao.get_mcp_server_chart_data_by_entity(
                 project_uuid=PROJECT_A,
                 entity_column=entity_column,
                 entity_value=entity_value,
@@ -147,7 +147,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             )
         )
 
-    def test_each_filter_narrows_the_buckets_of_both_charts(self):
+    async def test_each_filter_narrows_the_buckets_of_both_charts(self):
         """Routes and values of one tag key are ORed, different tag keys are
         ANDed, the window is inclusive, and the method never narrows: only
         the event type and the project decide what counts. The chart total
@@ -232,7 +232,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
         ]
         for filters, expected in cases:
             with self.subTest(**filters):
-                table = self.event_dao.get_mcp_key_usage_paginated(
+                table = await self.event_dao.get_mcp_key_usage_paginated(
                     project_uuid=PROJECT_A,
                     params=Params(page=1, size=50),
                     route_names=filters.get('route_names'),
@@ -241,15 +241,15 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
                     tags=filters.get('tags'),
                 )
 
-                assert self.grouped(**filters) == expected
-                assert self.drilled(**filters) == [
+                assert await self.grouped(**filters) == expected
+                assert await self.drilled(**filters) == [
                     b for b in expected if b[1] == 'files'
                 ]
                 assert sum(row.counter for row in table.items) == sum(
                     b[2] for b in expected
                 )
 
-    def test_every_granularity_buckets_both_charts_on_local_time(self):
+    async def test_every_granularity_buckets_both_charts_on_local_time(self):
         """Weeks start on Monday. At UTC+2, 23:30 UTC already belongs to the
         next local day, whose bucket starts at 22:00 UTC.
         """
@@ -294,19 +294,19 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
                 points = [(bucket, 'files', count) for bucket, count in expected]
 
                 assert (
-                    self.grouped(
+                    await self.grouped(
                         granularity=granularity, timezone_offset_seconds=offset
                     )
                     == points
                 )
                 assert (
-                    self.drilled(
+                    await self.drilled(
                         granularity=granularity, timezone_offset_seconds=offset
                     )
                     == points
                 )
 
-    def test_a_group_or_key_drills_into_its_own_bar(self):
+    async def test_a_group_or_key_drills_into_its_own_bar(self):
         """Drilling into a bar shows the numbers the bar was drawn from, and
         an entity with no rows is an empty stream.
         """
@@ -357,13 +357,13 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             ),
         ):
             with self.subTest(group_by=group_by):
-                assert self.grouped(group_by=group_by) == expected
+                assert await self.grouped(group_by=group_by) == expected
                 for value in values:
-                    assert self.drilled(entity_column=column, entity_value=value) == [
-                        b for b in expected if b[1] == value
-                    ], value
+                    assert await self.drilled(
+                        entity_column=column, entity_value=value
+                    ) == [b for b in expected if b[1] == value], value
 
-    def test_all_filters_compose(self):
+    async def test_all_filters_compose(self):
         in_window = BASE_TIME + dt.timedelta(minutes=30)
         self.insert(
             [
@@ -418,12 +418,12 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             'tags': ['env=prod'],
         }
 
-        assert self.grouped(**filters) == [(H0, 'files', 2)]
-        assert self.drilled(
+        assert await self.grouped(**filters) == [(H0, 'files', 2)]
+        assert await self.drilled(
             entity_column='API_KEY_UUID', entity_value=str(KEY_1), **filters
         ) == [(H0, str(KEY_1), 1)]
 
-    def test_a_server_alias_splits_into_one_series_per_target(self):
+    async def test_a_server_alias_splits_into_one_series_per_target(self):
         """Drilling into a server shows its tools, prompts and resources, and
         the target series add up to the server bar. Rows written before the
         target existed still count, under ''.
@@ -444,7 +444,7 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        drilled = self.drilled(series_column='MCP_TARGET')
+        drilled = await self.drilled(series_column='MCP_TARGET')
 
         assert drilled == [
             (H0, '', 1),
@@ -453,4 +453,8 @@ class EventDAOMcpServerChartTest(DatabaseIntegrationClickhouse):
             (H0, 'write_file', 1),
             (H1, 'read_file', 1),
         ]
-        assert self.grouped() == [(H0, 'files', 5), (H0, 'search', 1), (H1, 'files', 1)]
+        assert await self.grouped() == [
+            (H0, 'files', 5),
+            (H0, 'search', 1),
+            (H1, 'files', 1),
+        ]

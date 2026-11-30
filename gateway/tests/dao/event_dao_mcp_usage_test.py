@@ -80,7 +80,7 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
         super().setUpClass()
         cls.event_dao = EventDAO(cls.db)
 
-    def usage(
+    async def usage(
         self,
         route_names: list[str] | None = None,
         _from: dt.datetime | None = None,
@@ -89,7 +89,7 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
         page: int = 1,
         size: int = 50,
     ):
-        return self.event_dao.get_mcp_key_usage_paginated(
+        return await self.event_dao.get_mcp_key_usage_paginated(
             project_uuid=PROJECT_A,
             route_names=route_names,
             _from=_from,
@@ -98,7 +98,7 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
             tags=tags,
         )
 
-    def test_each_filter_narrows_the_table_to_the_matching_keys(self):
+    async def test_each_filter_narrows_the_table_to_the_matching_keys(self):
         """One data set, one query per filter. Routes and values of one tag
         key are ORed, different tag keys are ANDed, the window is inclusive,
         and other event types and other projects never count.
@@ -157,12 +157,12 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
         ]
         for filters, expected in cases:
             with self.subTest(**filters):
-                res = self.usage(**filters)
+                res = await self.usage(**filters)
 
                 assert [tuple(row) for row in res.items] == expected
                 assert res.total == len(expected)
 
-    def test_all_four_filters_compose(self):
+    async def test_all_four_filters_compose(self):
         in_window = BASE_TIME + dt.timedelta(minutes=30)
         self.insert(
             [
@@ -204,7 +204,7 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        res = self.usage(
+        res = await self.usage(
             route_names=['agents'],
             _from=BASE_TIME,
             _to=BASE_TIME + dt.timedelta(hours=1),
@@ -216,7 +216,7 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
         ]
         assert res.total == 1
 
-    def test_rows_rank_by_count_then_last_call_then_key_across_pages(self):
+    async def test_rows_rank_by_count_then_last_call_then_key_across_pages(self):
         """Two keys sharing a name stay two rows, and a full tie on count and
         last call ranks by key, so no key shows up on two pages.
         """
@@ -234,8 +234,8 @@ class EventDAOMcpKeyUsageTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page1 = self.usage(page=1, size=2)
-        page2 = self.usage(page=2, size=2)
+        page1 = await self.usage(page=1, size=2)
+        page2 = await self.usage(page=2, size=2)
 
         assert [(row.key_uuid, row.counter) for row in page1.items] == [
             (KEY_3, 3),

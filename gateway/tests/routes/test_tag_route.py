@@ -47,7 +47,7 @@ class TestTagRoute(unittest.TestCase):
 
     def test_get_tag_keys(self):
         expected = TagKeysDTO(tag_keys=['app', 'cost_center', 'env'])
-        self.request_event_service.get_tag_keys = MagicMock(return_value=expected)
+        self.request_event_service.get_tag_keys = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/tags/keys')
         assert response.status_code == 200
         assert response.json() == {'tagKeys': ['app', 'cost_center', 'env']}
@@ -55,13 +55,13 @@ class TestTagRoute(unittest.TestCase):
 
     def test_get_tag_keys_empty(self):
         expected = TagKeysDTO(tag_keys=[])
-        self.request_event_service.get_tag_keys = MagicMock(return_value=expected)
+        self.request_event_service.get_tag_keys = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/tags/keys')
         assert response.status_code == 200
         assert response.json() == {'tagKeys': []}
 
     def test_get_tag_keys_project_not_found(self):
-        self.request_event_service.get_tag_keys = MagicMock()
+        self.request_event_service.get_tag_keys = AsyncMock()
         self.project_service.get_by_uuid = AsyncMock(
             side_effect=ProjectNotFoundError('nope')
         )
@@ -72,7 +72,7 @@ class TestTagRoute(unittest.TestCase):
 
     def test_get_tag_key_values(self):
         expected = TagKeyValuesDTO(tag_values=['prod', 'staging'])
-        self.request_event_service.get_tag_key_values = MagicMock(return_value=expected)
+        self.request_event_service.get_tag_key_values = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/tags/keys/env/values')
         assert response.status_code == 200
         assert response.json() == {'tagValues': ['prod', 'staging']}
@@ -82,13 +82,13 @@ class TestTagRoute(unittest.TestCase):
 
     def test_get_tag_key_values_empty(self):
         expected = TagKeyValuesDTO(tag_values=[])
-        self.request_event_service.get_tag_key_values = MagicMock(return_value=expected)
+        self.request_event_service.get_tag_key_values = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/tags/keys/unknown/values')
         assert response.status_code == 200
         assert response.json() == {'tagValues': []}
 
     def test_get_tag_key_values_project_not_found(self):
-        self.request_event_service.get_tag_key_values = MagicMock()
+        self.request_event_service.get_tag_key_values = AsyncMock()
         self.project_service.get_by_uuid = AsyncMock(
             side_effect=ProjectNotFoundError('nope')
         )
