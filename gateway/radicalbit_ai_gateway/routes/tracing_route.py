@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from fastapi_pagination import Page, Params
 
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.models.request_event_type import RequestType
 from radicalbit_ai_gateway.models.trace_dto import (
     GroupedSpanLatenciesDTO,
@@ -35,18 +34,18 @@ class TracingRoute:
             response_model=TracesChartDataDTO,
             response_model_exclude_none=True,
         )
-        def get_traces_chart_data(
+        async def get_traces_chart_data(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
             routes: Annotated[list[str] | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
+            await project_service.validate_exists(project_uuid)
             from_dt = datetime.fromtimestamp(_from, timezone.utc) if _from else None
             to_dt = datetime.fromtimestamp(_to, timezone.utc) if _to else None
             granularity = determine_granularity(from_dt, to_dt)
-            return tracing_service.get_traces_chart_data(
+            return await tracing_service.get_traces_chart_data(
                 project_uuid=project_uuid,
                 route_names=routes,
                 _from=from_dt,
@@ -61,17 +60,17 @@ class TracingRoute:
             response_model=LatenciesDTO,
             response_model_exclude_none=True,
         )
-        def get_latencies(
+        async def get_latencies(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
             routes: Annotated[list[str] | None, Query()] = None,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
+            await project_service.validate_exists(project_uuid)
             from_dt = datetime.fromtimestamp(_from, timezone.utc) if _from else None
             to_dt = datetime.fromtimestamp(_to, timezone.utc) if _to else None
-            return tracing_service.get_latencies(
+            return await tracing_service.get_latencies(
                 project_uuid=project_uuid,
                 route_names=routes,
                 _from=from_dt,
@@ -85,7 +84,7 @@ class TracingRoute:
             response_model=Union[SpanLatenciesDTO, GroupedSpanLatenciesDTO],
             response_model_exclude_none=True,
         )
-        def get_span_latencies(
+        async def get_span_latencies(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
@@ -94,11 +93,11 @@ class TracingRoute:
             include_others: Annotated[bool, Query()] = False,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
+            await project_service.validate_exists(project_uuid)
             from_dt = datetime.fromtimestamp(_from, timezone.utc) if _from else None
             to_dt = datetime.fromtimestamp(_to, timezone.utc) if _to else None
             if grouped:
-                return tracing_service.get_grouped_span_latencies(
+                return await tracing_service.get_grouped_span_latencies(
                     project_uuid=project_uuid,
                     route_names=routes,
                     _from=from_dt,
@@ -106,7 +105,7 @@ class TracingRoute:
                     include_others=include_others,
                     tags=tags,
                 )
-            return tracing_service.get_span_latencies(
+            return await tracing_service.get_span_latencies(
                 project_uuid=project_uuid,
                 route_names=routes,
                 _from=from_dt,
@@ -120,7 +119,7 @@ class TracingRoute:
             response_model=Page[TraceDTO],
             response_model_exclude_none=True,
         )
-        def get_traces(
+        async def get_traces(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
@@ -134,11 +133,11 @@ class TracingRoute:
             _limit: Annotated[int, Query(ge=1, le=100)] = 50,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
+            await project_service.validate_exists(project_uuid)
             from_dt = datetime.fromtimestamp(_from, timezone.utc) if _from else None
             to_dt = datetime.fromtimestamp(_to, timezone.utc) if _to else None
             params = Params(page=_page, size=_limit)
-            return tracing_service.get_traces(
+            return await tracing_service.get_traces(
                 project_uuid=project_uuid,
                 route_names=routes,
                 group_uuids=groups,
@@ -156,9 +155,9 @@ class TracingRoute:
             response_model=SpanDTO,
             response_model_exclude_none=True,
         )
-        def get_span_by_id(project_uuid: UUID, trace_id: str, span_id: str):
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return tracing_service.get_span_by_id(
+        async def get_span_by_id(project_uuid: UUID, trace_id: str, span_id: str):
+            await project_service.validate_exists(project_uuid)
+            return await tracing_service.get_span_by_id(
                 project_uuid=project_uuid, trace_id=trace_id, span_id=span_id
             )
 
@@ -168,9 +167,9 @@ class TracingRoute:
             response_model=TraceDTO,
             response_model_exclude_none=True,
         )
-        def get_trace_by_id(project_uuid: UUID, trace_id: str):
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return tracing_service.get_trace_by_id(
+        async def get_trace_by_id(project_uuid: UUID, trace_id: str):
+            await project_service.validate_exists(project_uuid)
+            return await tracing_service.get_trace_by_id(
                 project_uuid=project_uuid, trace_id=trace_id
             )
 

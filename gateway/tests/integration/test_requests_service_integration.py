@@ -78,7 +78,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             otel_traces_dao=cls.otel_traces_dao,
         )
 
-    def _list(
+    async def _list(
         self,
         page: int = 1,
         size: int = 50,
@@ -91,7 +91,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         tags: list[str] | None = None,
         request_types: list[RequestType] | None = None,
     ):
-        return self.service.get_requests(
+        return await self.service.get_requests(
             project_uuid=PROJECT,
             route_names=route_names,
             group_uuids=group_uuids,
@@ -103,7 +103,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             request_types=request_types,
         )
 
-    def test_a_request_with_no_trace_is_a_row_with_a_null_trace_id(self):
+    async def test_a_request_with_no_trace_is_a_row_with_a_null_trace_id(self):
         request_uuid = uuid.uuid4()
         key_uuid, group_uuid = uuid.uuid4(), uuid.uuid4()
         self.insert(
@@ -126,7 +126,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page = self._list()
+        page = await self._list()
 
         assert page.total == 1
         [row] = page.items
@@ -148,7 +148,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         assert row.total_tokens == 0
         assert row.cost == 0.0
 
-    def test_a_traced_request_carries_its_trace_id(self):
+    async def test_a_traced_request_carries_its_trace_id(self):
         traced, untraced = uuid.uuid4(), uuid.uuid4()
         self.insert([_request(traced), _request(untraced)])
         self.insert(
@@ -165,12 +165,12 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page = self._list()
+        page = await self._list()
 
         trace_ids = {row.request_uuid: row.trace_id for row in page.items}
         assert trace_ids == {traced: 'trace-1', untraced: None}
 
-    def test_a_trace_of_another_project_is_not_attached(self):
+    async def test_a_trace_of_another_project_is_not_attached(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         self.insert(
@@ -188,11 +188,11 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        [row] = self._list().items
+        [row] = (await self._list()).items
 
         assert row.trace_id is None
 
-    def test_tokens_and_cost_sum_processed_token_events_including_judges(self):
+    async def test_tokens_and_cost_sum_processed_token_events_including_judges(self):
         request_uuid, other = uuid.uuid4(), uuid.uuid4()
         self.insert([_request(request_uuid), _request(other)])
         self.insert(
@@ -216,14 +216,14 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        rows = {row.request_uuid: row for row in self._list().items}
+        rows = {row.request_uuid: row for row in (await self._list()).items}
 
         assert rows[request_uuid].total_tokens == 150
         assert rows[request_uuid].cost == 0.0035
         assert rows[other].total_tokens == 7
         assert rows[other].cost == 0.07
 
-    def test_events_of_another_project_are_not_attached(self):
+    async def test_events_of_another_project_are_not_attached(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         self.insert(
@@ -239,18 +239,18 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        [row] = self._list().items
+        [row] = (await self._list()).items
 
         assert row.total_tokens == 0
         assert row.cost == 0.0
 
-    def _icons(self, *events):
+    async def _icons(self, *events):
         """Return the icons of a request holding `events`, (type, kwargs) pairs."""
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         if events:
             self.insert([_event(request_uuid, t, **kw) for t, kw in events])
-        [row] = self._list().items
+        [row] = (await self._list()).items
         self.clean()
         return row.icons
 
@@ -262,10 +262,10 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             if getattr(icons, name) is not None
         }
 
-    def test_a_request_with_no_event_shows_no_icon(self):
-        assert self._lit(self._icons()) == set()
+    async def test_a_request_with_no_event_shows_no_icon(self):
+        assert self._lit(await self._icons()) == set()
 
-    def test_a_guardrail_tone_follows_its_behavior(self):
+    async def test_a_guardrail_tone_follows_its_behavior(self):
         for behavior, tone in [
             ('BLOCK', IconTone.ERROR),
             ('WARN', IconTone.WARNING),
@@ -273,25 +273,25 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ('REDACT', IconTone.SUCCESS),
             ('', IconTone.SUCCESS),
         ]:
-            icons = self._icons(('GUARDRAIL', {'behavior': behavior}))
+            icons = await self._icons(('GUARDRAIL', {'behavior': behavior}))
             assert self._lit(icons) == {'guardrail'}, behavior
             assert icons.guardrail.tone == tone, behavior
 
-    def test_the_highest_tone_wins(self):
-        icons = self._icons(
+    async def test_the_highest_tone_wins(self):
+        icons = await self._icons(
             ('GUARDRAIL', {'name': 'pii', 'behavior': 'REDACT', 'where': 'input'}),
             ('GUARDRAIL', {'name': 'tox', 'behavior': 'BLOCK', 'where': 'output'}),
             ('GUARDRAIL', {'name': 'len', 'behavior': 'WARN', 'where': 'input'}),
         )
         assert icons.guardrail.tone == IconTone.ERROR
-        icons = self._icons(
+        icons = await self._icons(
             ('GUARDRAIL', {'behavior': 'REDACT'}),
             ('GUARDRAIL', {'behavior': 'SOFT_BLOCK'}),
         )
         assert icons.guardrail.tone == IconTone.WARNING
 
-    def test_a_guardrail_tooltip_lists_each_guardrail_that_fired(self):
-        icons = self._icons(
+    async def test_a_guardrail_tooltip_lists_each_guardrail_that_fired(self):
+        icons = await self._icons(
             ('GUARDRAIL', {'name': 'pii', 'behavior': 'REDACT', 'where': 'input'}),
             ('GUARDRAIL', {'name': 'tox', 'behavior': 'BLOCK', 'where': 'output'}),
         )
@@ -300,21 +300,23 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ('tox', 'BLOCK', 'output'),
         }
 
-    def test_a_cache_hit_is_a_success_with_its_cache_type(self):
-        icons = self._icons(('CACHE_HIT', {'cache_type': 'semantic'}))
+    async def test_a_cache_hit_is_a_success_with_its_cache_type(self):
+        icons = await self._icons(('CACHE_HIT', {'cache_type': 'semantic'}))
         assert self._lit(icons) == {'cache'}
         assert icons.cache.tone == IconTone.SUCCESS
         assert [d.cache_type for d in icons.cache.details] == ['semantic']
 
-    def test_a_fallback_is_a_warning_with_its_target_and_fallback_model(self):
-        icons = self._icons(('FALLBACK', {'target': 'gpt-4o', 'fallback': 'claude'}))
+    async def test_a_fallback_is_a_warning_with_its_target_and_fallback_model(self):
+        icons = await self._icons(
+            ('FALLBACK', {'target': 'gpt-4o', 'fallback': 'claude'})
+        )
         assert self._lit(icons) == {'fallback'}
         assert icons.fallback.tone == IconTone.WARNING
         [detail] = icons.fallback.details
         assert (detail.target, detail.fallback_model) == ('gpt-4o', 'claude')
 
-    def test_a_routing_is_a_success_with_its_name_and_chosen_model(self):
-        icons = self._icons(
+    async def test_a_routing_is_a_success_with_its_name_and_chosen_model(self):
+        icons = await self._icons(
             ('ROUTING', {'routing_name': 'smart', 'selected_model_id': 'gpt-4o-mini'})
         )
         assert self._lit(icons) == {'routing'}
@@ -325,7 +327,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             'gpt-4o-mini',
         )
 
-    def test_every_limit_block_is_an_error(self):
+    async def test_every_limit_block_is_an_error(self):
         for limit in [
             'RATE_LIMIT',
             'TOKEN_INPUT_LIMIT',
@@ -338,7 +340,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             'CREDENTIAL_BUDGET_LIMIT',
             'PROJECT_BUDGET_LIMIT',
         ]:
-            icons = self._icons(
+            icons = await self._icons(
                 (limit, {'limit_scope': 'credential', 'category': 'budget'})
             )
             assert self._lit(icons) == {'limits'}, limit
@@ -347,8 +349,8 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             assert (detail.limit_scope, detail.category) == ('credential', 'budget')
             assert detail.threshold_percentage is None
 
-    def test_a_limit_threshold_is_a_warning_with_its_percentage(self):
-        icons = self._icons(
+    async def test_a_limit_threshold_is_a_warning_with_its_percentage(self):
+        icons = await self._icons(
             (
                 'LIMIT_THRESHOLD',
                 {
@@ -367,16 +369,16 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             80,
         )
 
-    def test_a_limit_block_outranks_a_threshold(self):
-        icons = self._icons(
+    async def test_a_limit_block_outranks_a_threshold(self):
+        icons = await self._icons(
             ('LIMIT_THRESHOLD', {'threshold_percentage': '90'}),
             ('RATE_LIMIT', {}),
         )
         assert icons.limits.tone == IconTone.ERROR
         assert len(icons.limits.details) == 2
 
-    def test_mcp_token_and_model_events_show_no_icon(self):
-        icons = self._icons(
+    async def test_mcp_token_and_model_events_show_no_icon(self):
+        icons = await self._icons(
             ('MCP_INVOCATION', {}),
             ('MODEL_INVOCATION', {}),
             ('INPUT_TOKEN_PROCESSED', {}),
@@ -386,7 +388,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         )
         assert self._lit(icons) == set()
 
-    def test_icons_belong_to_their_own_request(self):
+    async def test_icons_belong_to_their_own_request(self):
         lit, dark = uuid.uuid4(), uuid.uuid4()
         self.insert([_request(lit), _request(dark)])
         self.insert(
@@ -400,7 +402,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        rows = {row.request_uuid: row for row in self._list().items}
+        rows = {row.request_uuid: row for row in (await self._list()).items}
 
         assert self._lit(rows[lit].icons) == {
             'guardrail',
@@ -412,7 +414,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         assert self._lit(rows[dark].icons) == set()
         assert rows[dark].total_tokens == 5
 
-    def test_a_page_costs_one_events_query_and_one_trace_query(self):
+    async def test_a_page_costs_one_events_query_and_one_trace_query(self):
         # Five requests on five different days.
         seeds = [(uuid.uuid4(), T0 - dt.timedelta(days=i)) for i in range(5)]
         self.insert([_request(u, timestamp=ts) for u, ts in seeds])
@@ -430,7 +432,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             otel_traces_dao=otel_traces_dao,
         )
 
-        page = service.get_requests(
+        page = await service.get_requests(
             project_uuid=PROJECT,
             route_names=None,
             group_uuids=None,
@@ -445,7 +447,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         assert len(event_dao.method_calls) == 1
         assert len(otel_traces_dao.method_calls) == 1
 
-    def test_events_of_a_request_that_crossed_midnight_are_attached(self):
+    async def test_events_of_a_request_that_crossed_midnight_are_attached(self):
         # request_event is written when the request ends, its events before.
         just_after_midnight = dt.datetime(2026, 3, 10, 0, 0, 5, tzinfo=dt.timezone.utc)
         just_before_midnight = dt.datetime(
@@ -473,13 +475,13 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         )
         self.insert([_root_span(request_uuid, 'trace-x', just_before_midnight)])
 
-        [row] = self._list().items
+        [row] = (await self._list()).items
 
         assert row.total_tokens == 50
         assert row.cost == 0.005
         assert row.trace_id == 'trace-x'
 
-    def test_events_outside_the_page_date_range_are_not_attached(self):
+    async def test_events_outside_the_page_date_range_are_not_attached(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid, timestamp=T0)])
         self.insert(
@@ -502,12 +504,12 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        [row] = self._list().items
+        [row] = (await self._list()).items
 
         assert row.total_tokens == 5
         assert row.cost == 0.5
 
-    def test_pages_are_newest_first(self):
+    async def test_pages_are_newest_first(self):
         uuids = [uuid.uuid4() for _ in range(5)]
         # uuids[0] is the newest
         self.insert(
@@ -517,16 +519,16 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        first = self._list(page=1, size=2)
-        second = self._list(page=2, size=2)
-        third = self._list(page=3, size=2)
+        first = await self._list(page=1, size=2)
+        second = await self._list(page=2, size=2)
+        third = await self._list(page=3, size=2)
 
         assert first.total == 5
         assert [r.request_uuid for r in first.items] == uuids[0:2]
         assert [r.request_uuid for r in second.items] == uuids[2:4]
         assert [r.request_uuid for r in third.items] == uuids[4:5]
 
-    def test_only_the_project_requests_are_listed(self):
+    async def test_only_the_project_requests_are_listed(self):
         mine = uuid.uuid4()
         self.insert(
             [
@@ -535,11 +537,11 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page = self._list()
+        page = await self._list()
 
         assert [r.request_uuid for r in page.items] == [mine]
 
-    def test_filters(self):
+    async def test_filters(self):
         group_a, group_b = uuid.uuid4(), uuid.uuid4()
         key_a, key_b = uuid.uuid4(), uuid.uuid4()
         base = _request
@@ -580,43 +582,45 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def listed(**filters):
-            return {r.request_uuid for r in self._list(**filters).items}
+        async def listed(**filters):
+            return {r.request_uuid for r in (await self._list(**filters)).items}
 
-        assert listed(route_names=['route-x']) == {r_route}
-        assert listed(group_uuids=[group_a]) == {r_group}
-        assert listed(key_uuids=[key_a]) == {r_key}
-        assert listed(request_types=[RequestType.MCP]) == {r_type}
-        assert listed(tags=['team=a', 'env=prod']) == {r_tags}
-        assert listed(tags=['team=a', 'env=dev']) == set()
-        assert listed(
+        assert await listed(route_names=['route-x']) == {r_route}
+        assert await listed(group_uuids=[group_a]) == {r_group}
+        assert await listed(key_uuids=[key_a]) == {r_key}
+        assert await listed(request_types=[RequestType.MCP]) == {r_type}
+        assert await listed(tags=['team=a', 'env=prod']) == {r_tags}
+        assert await listed(tags=['team=a', 'env=dev']) == set()
+        assert await listed(
             _from=T0 - dt.timedelta(days=3),
             _to=T0 - dt.timedelta(days=1),
         ) == {r_old}
-        assert len(listed()) == 6
+        assert len(await listed()) == 6
 
-    def test_an_unknown_request_type_or_status_reads_as_null(self):
+    async def test_an_unknown_request_type_or_status_reads_as_null(self):
         # A value written by a newer or older gateway must not break the list.
         request = _request()
         request.request_type = 'NOT_A_REQUEST_TYPE'
         request.request_status = 'NOT_A_REQUEST_STATUS'
         self.insert([request])
 
-        row = self._list().items[0]
+        row = (await self._list()).items[0]
 
         assert row.request_type is None
         assert row.request_status is None
 
-    def test_no_request_means_no_summary_and_no_trace_id(self):
+    async def test_no_request_means_no_summary_and_no_trace_id(self):
         day = T0.date()
 
-        assert self.event_dao.get_request_summaries(PROJECT, [], day, day) == {}
+        assert await self.event_dao.get_request_summaries(PROJECT, [], day, day) == {}
         assert (
-            self.otel_traces_dao.get_trace_ids_by_request_uuids(PROJECT, [], day, day)
+            await self.otel_traces_dao.get_trace_ids_by_request_uuids(
+                PROJECT, [], day, day
+            )
             == {}
         )
 
-    def test_with_no_start_the_list_covers_the_last_24_hours(self):
+    async def test_with_no_start_the_list_covers_the_last_24_hours(self):
         now = dt.datetime.now(dt.timezone.utc)
         recent, old = uuid.uuid4(), uuid.uuid4()
         self.insert(
@@ -626,11 +630,11 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page = self._list(_from=None)
+        page = await self._list(_from=None)
 
         assert [row.request_uuid for row in page.items] == [recent]
 
-    def test_with_no_start_the_window_ends_at_the_given_end(self):
+    async def test_with_no_start_the_window_ends_at_the_given_end(self):
         inside, before = uuid.uuid4(), uuid.uuid4()
         self.insert(
             [
@@ -639,11 +643,11 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        page = self._list(_from=None, _to=T0)
+        page = await self._list(_from=None, _to=T0)
 
         assert [row.request_uuid for row in page.items] == [inside]
 
-    def test_pages_tile_the_list_whatever_their_size(self):
+    async def test_pages_tile_the_list_whatever_their_size(self):
         # Requests bunched in some hours, sparse in others, two sharing an
         # instant: together the pages must return each one once, in order.
         offsets = [0, 0, 1, 2, 3, 30, 59, 61, 61.5, 62, 180, 181, 400, 1500, 1501]
@@ -657,7 +661,7 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         for size in (1, 2, 4, 7, 15, 50):
             listed = []
             for page in range(1, len(seeds) // size + 2):
-                result = self._list(page=page, size=size)
+                result = await self._list(page=page, size=size)
                 assert result.total == len(seeds)
                 listed += [row.request_uuid for row in result.items]
             listings.append(listed)
@@ -670,10 +674,10 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         )
         assert all(listed == listings[0] for listed in listings)
 
-    def test_a_page_past_the_end_is_empty_and_keeps_the_total(self):
+    async def test_a_page_past_the_end_is_empty_and_keeps_the_total(self):
         self.insert([_request(), _request()])
 
-        page = self._list(page=3, size=50)
+        page = await self._list(page=3, size=50)
 
         assert page.items == []
         assert page.total == 2

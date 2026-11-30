@@ -9,6 +9,7 @@ import datetime as dt
 import uuid
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 from typing_extensions import override
 
 from tests.common import db_mock
@@ -67,7 +68,7 @@ class EventDAOTagsTest(DatabaseIntegrationClickhouse):
         ]
         self.event_dao._add_tags_filter(conditions, tags)
         stmt = select(func.count()).select_from(Event).where(*conditions)
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             return session.execute(stmt).scalar_one()
 
     def test_no_tags_matches_everything(self):
@@ -90,7 +91,7 @@ class EventDAOTagsTest(DatabaseIntegrationClickhouse):
         self._seed()
         assert self._count_with_tags(['env=unknown']) == 0
 
-    def test_end_to_end_via_get_all_routes_summary_costs(self):
+    async def test_end_to_end_via_get_all_routes_summary_costs(self):
         """The tags param reaches the real query through a public DAO method."""
         self.insert(
             [
@@ -112,7 +113,7 @@ class EventDAOTagsTest(DatabaseIntegrationClickhouse):
                 ),
             ]
         )
-        results = self.event_dao.get_all_routes_summary_costs(
+        results = await self.event_dao.get_all_routes_summary_costs(
             PROJECT_A, _from=None, _to=None, _with_saved_tokens=False, tags=['env=prod']
         )
         assert len(results) == 1

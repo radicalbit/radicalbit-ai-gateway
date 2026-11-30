@@ -159,7 +159,7 @@ class TestDashboardRoute(unittest.TestCase):
             token_input_limit_triggered=0,
             token_output_limit_triggered=0,
         )
-        self.event_service.get_total_counter = MagicMock(return_value=mock_metric_dto)
+        self.event_service.get_total_counter = AsyncMock(return_value=mock_metric_dto)
         response = self.client.get(
             f'{self.project_path}/metrics'
             '?tags=env=prod&tags=env=staging&tags=cost_center=retail'
@@ -198,7 +198,7 @@ class TestDashboardRoute(unittest.TestCase):
                     groups=groups,
                 )
             )
-        self.event_service.get_total_counter_per_route = MagicMock(
+        self.event_service.get_total_counter_per_route = AsyncMock(
             return_value=expected_response
         )
         response = self.client.get(f'{self.project_path}/routes?include_groups=true')
@@ -230,7 +230,7 @@ class TestDashboardRoute(unittest.TestCase):
             metrics=metrics,
             groups=None,
         )
-        self.event_service.get_counter_per_route = MagicMock(
+        self.event_service.get_counter_per_route = AsyncMock(
             return_value=expected_response
         )
         response = self.client.get(f'{self.project_path}/routes/{route_name}')
@@ -307,7 +307,7 @@ class TestDashboardRoute(unittest.TestCase):
             token_output_limit=[],
         )
         route_name = 'rb-gateway'
-        self.event_service.get_latest_n_per_event_type = MagicMock(
+        self.event_service.get_latest_n_per_event_type = AsyncMock(
             return_value=expected_response
         )
         response = self.client.get(
@@ -335,7 +335,7 @@ class TestDashboardRoute(unittest.TestCase):
             embedding_input_direct=0.7,
             embedding_input_semantic_cache=0.3,
         )
-        self.event_service.get_summary_costs = MagicMock(
+        self.event_service.get_summary_costs = AsyncMock(
             return_value=CostDataDTO.from_dao(
                 expected_response,
                 None,
@@ -379,7 +379,7 @@ class TestDashboardRoute(unittest.TestCase):
             output_cost=10.0,
             total_cost=15.0,
         )
-        self.event_service.get_summary_costs = MagicMock(
+        self.event_service.get_summary_costs = AsyncMock(
             return_value=CostDataDTO.from_dao(expected_response, None, None)
         )
         response = self.client.get(
@@ -819,7 +819,7 @@ def test_costs_chart_passes_the_parsed_window_and_grouping(
         ],
         total=676.25,
     )
-    dash.event_service.get_costs_chart_data = MagicMock(return_value=expected)
+    dash.event_service.get_costs_chart_data = AsyncMock(return_value=expected)
 
     response = dash.client.get(
         f'{dash.project_path}/routes/{ROUTE}/costs/chart'
@@ -860,7 +860,7 @@ def test_costs_chart_passes_the_parsed_window_and_grouping(
 def test_summary_costs_passes_the_window_and_the_saved_tokens_flag(
     dash, query, from_dt, to_dt, with_saved_tokens, result
 ):
-    dash.event_service.get_summary_costs = MagicMock(return_value=result)
+    dash.event_service.get_summary_costs = AsyncMock(return_value=result)
 
     response = dash.client.get(
         f'{dash.project_path}/routes/{ROUTE}/costs/summary?{query}'
@@ -896,7 +896,7 @@ def test_token_chart_buckets_by_the_window_length(dash, window, granularity):
             TokenChartDataSeriesDTO(name='OUTPUT', data=[50, 75, 0]),
         ],
     )
-    dash.event_service.get_token_chart_data = MagicMock(return_value=expected)
+    dash.event_service.get_token_chart_data = AsyncMock(return_value=expected)
 
     response = dash.client.get(
         f'{dash.project_path}/routes/{ROUTE}/tokens/chart', params=window
@@ -940,8 +940,8 @@ def test_request_chart_splits_errors_only_when_asked(
             data=[2, 3, 0],
         )
     service = dash.request_event_service
-    service.get_request_chart_data = MagicMock(return_value=expected)
-    service.get_request_grouped_chart_data = MagicMock(return_value=expected)
+    service.get_request_chart_data = AsyncMock(return_value=expected)
+    service.get_request_grouped_chart_data = AsyncMock(return_value=expected)
     used, unused = (
         (service.get_request_grouped_chart_data, service.get_request_chart_data)
         if grouped
@@ -994,7 +994,7 @@ def test_invocation_chart_forwards_include_models_and_granularity(
     expected = InvocationChartDataDTO(
         granularity=granularity, timestamp=[1736330400], data=data, total=15
     )
-    dash.event_service.get_invocation_chart_data = MagicMock(return_value=expected)
+    dash.event_service.get_invocation_chart_data = AsyncMock(return_value=expected)
 
     response = dash.client.get(
         f'{dash.project_path}/routes/{ROUTE}/invocations/chart', params=params
@@ -1079,7 +1079,7 @@ def test_an_unknown_route_is_not_found(dash, path):
 def test_cost_breakdown_by_entity(
     dash, path, query, entity_column, entity_value, routes, result
 ):
-    dash.event_service.get_cost_breakdown = MagicMock(return_value=result)
+    dash.event_service.get_cost_breakdown = AsyncMock(return_value=result)
 
     response = dash.client.get(
         f'{dash.project_path}/routes/costs/{path}/breakdown?timestamp=1736208000&{query}'

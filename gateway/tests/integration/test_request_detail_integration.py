@@ -60,18 +60,18 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             otel_traces_dao=OtelTracesDAO(cls.db),
         )
 
-    def test_an_unknown_request_is_not_found(self):
+    async def test_an_unknown_request_is_not_found(self):
         with pytest.raises(GatewayNotFoundError):
-            self.service.get_request(PROJECT, uuid.uuid4())
+            await self.service.get_request(PROJECT, uuid.uuid4())
 
-    def test_a_request_of_another_project_is_not_found(self):
+    async def test_a_request_of_another_project_is_not_found(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
 
         with pytest.raises(GatewayNotFoundError):
-            self.service.get_request(uuid.uuid4(), request_uuid)
+            await self.service.get_request(uuid.uuid4(), request_uuid)
 
-    def test_a_request_with_no_trace_has_its_outcome_and_a_null_trace_id(self):
+    async def test_a_request_with_no_trace_has_its_outcome_and_a_null_trace_id(self):
         request_uuid = uuid.uuid4()
         key_uuid, group_uuid = uuid.uuid4(), uuid.uuid4()
         self.insert(
@@ -94,7 +94,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert detail.request_uuid == request_uuid
         assert detail.trace_id is None
@@ -115,7 +115,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
         assert detail.cost == 0.0
         assert detail.events == []
 
-    def test_tokens_and_cost_include_judges_and_exclude_cache_tokens(self):
+    async def test_tokens_and_cost_include_judges_and_exclude_cache_tokens(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         self.insert(
@@ -134,12 +134,12 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert detail.total_tokens == 33
         assert detail.cost == pytest.approx(0.33)
 
-    def test_events_come_in_time_order_with_their_columns(self):
+    async def test_events_come_in_time_order_with_their_columns(self):
         request_uuid = uuid.uuid4()
         at = lambda ms: T0 - dt.timedelta(milliseconds=ms)  # noqa: E731
         self.insert([_request(request_uuid)])
@@ -199,7 +199,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert detail.trace_id == 'trace-a'
         assert [e.event_type for e in detail.events] == [
@@ -222,7 +222,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
         assert output_tokens.cost == 0.002
         assert not any(e.blocking for e in detail.events)
 
-    def test_only_block_guardrails_and_limit_events_are_blocking(self):
+    async def test_only_block_guardrails_and_limit_events_are_blocking(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         cases = [
@@ -249,14 +249,14 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert [
             (e.event_type, e.guardrail_behavior or '', e.blocking)
             for e in detail.events
         ] == cases
 
-    def test_guardrail_parameters_are_never_returned(self):
+    async def test_guardrail_parameters_are_never_returned(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])
         self.insert(
@@ -273,7 +273,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         [guardrail] = detail.events
         assert guardrail.guardrail_name == 'pii'
@@ -288,7 +288,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
         assert 'guardrailParams' not in body
         assert 'secret_pattern' not in body
 
-    def test_events_of_a_request_that_crossed_midnight_are_listed(self):
+    async def test_events_of_a_request_that_crossed_midnight_are_listed(self):
         # request_event is written when the request ends, its events before.
         just_after = dt.datetime(2026, 3, 10, 0, 0, 5, tzinfo=dt.UTC)
         just_before = dt.datetime(2026, 3, 9, 23, 59, 58, tzinfo=dt.UTC)
@@ -312,7 +312,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert detail.trace_id == 'trace-x'
         assert [e.event_type for e in detail.events] == [
@@ -320,7 +320,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             'OUTPUT_TOKEN_PROCESSED',
         ]
 
-    def test_events_outside_the_request_date_window_are_not_listed(self):
+    async def test_events_outside_the_request_date_window_are_not_listed(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid, timestamp=T0)])
         self.insert(
@@ -339,6 +339,6 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             ]
         )
 
-        detail = self.service.get_request(PROJECT, request_uuid)
+        detail = await self.service.get_request(PROJECT, request_uuid)
 
         assert [e.event_type for e in detail.events] == ['MODEL_INVOCATION']

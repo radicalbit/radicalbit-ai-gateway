@@ -117,7 +117,7 @@ class RequestEventDAO:
     ) -> _RowModel:
         return model_class.model_validate(dict(zip(field_names, row)))
 
-    def get_request_chart_data(
+    async def get_request_chart_data(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -151,14 +151,14 @@ class RequestEventDAO:
             .order_by('bucket')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 self._validate_row(RequestChartDataPoint, FIELD_NAMES, row_tuple)
                 for row_tuple in res
             ]
 
-    def get_request_chart_data_grouped(
+    async def get_request_chart_data_grouped(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -197,14 +197,14 @@ class RequestEventDAO:
             .order_by('bucket')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 self._validate_row(RequestGroupedChartDataPoint, FIELD_NAMES, row_tuple)
                 for row_tuple in res
             ]
 
-    def get_most_requested_route(
+    async def get_most_requested_route(
         self,
         project_uuid: UUID,
         configured_routes: list[str],
@@ -231,14 +231,14 @@ class RequestEventDAO:
             .limit(1)
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             if not res:
                 return None
             route_name = res.route_name
             return route_name if isinstance(route_name, str) else None
 
-    def get_most_route_with_error(
+    async def get_most_route_with_error(
         self,
         project_uuid: UUID,
         configured_routes: list[str],
@@ -271,13 +271,13 @@ class RequestEventDAO:
             .limit(1)
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(route_stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(route_stmt)).first()
             if res is None:
                 return None
             return self._validate_row(ErrorRoute, FIELD_NAMES, res)
 
-    def get_request_error_chart_data(
+    async def get_request_error_chart_data(
         self,
         project_uuid: UUID,
         route_name: str | None,
@@ -314,14 +314,14 @@ class RequestEventDAO:
             .order_by('bucket')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(bucket_stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(bucket_stmt)).all()
             return [
                 self._validate_row(ErrorRequestChartDataPoint, FIELD_NAMES, row_tuple)
                 for row_tuple in res
             ]
 
-    def get_request_stats_of_routes(
+    async def get_request_stats_of_routes(
         self,
         project_uuid: UUID,
         route_names: list[str],
@@ -345,11 +345,11 @@ class RequestEventDAO:
             .group_by(T.c['ROUTE_NAME'])
             .select_from(RequestEvent)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         return {row.route_name: RequestStats.model_validate(row) for row in rows}
 
-    def get_request_stats_by_route(
+    async def get_request_stats_by_route(
         self,
         project_uuid: UUID,
         route_name: str,
@@ -357,12 +357,12 @@ class RequestEventDAO:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> RequestStats:
-        stats = self.get_request_stats_of_routes(
+        stats = await self.get_request_stats_of_routes(
             project_uuid, [route_name], _from, _to, tags=tags
         )
         return stats.get(route_name, RequestStats())
 
-    def get_error_breakdown_of_routes(
+    async def get_error_breakdown_of_routes(
         self,
         project_uuid: UUID,
         route_names: list[str],
@@ -392,15 +392,15 @@ class RequestEventDAO:
             .order_by(desc('count'), T.c['ERROR_TYPE'])
         )
         errors: dict[str, list[ErrorDetail]] = {}
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         for route_name, error_type, count in rows:
             errors.setdefault(route_name, []).append(
                 ErrorDetail(error_type=error_type, count=count)
             )
         return errors
 
-    def get_request_stats_global(
+    async def get_request_stats_global(
         self,
         project_uuid: UUID,
         _from: datetime | None,
@@ -413,13 +413,13 @@ class RequestEventDAO:
         stmt = select(*self._base_columns()).select_from(RequestEvent)
         if conditions:
             stmt = stmt.where(*conditions)
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             if res is None:
                 return RequestStats()
             return RequestStats.model_validate(res)
 
-    def get_error_breakdown(
+    async def get_error_breakdown(
         self,
         project_uuid: UUID,
         route_name: str | None,
@@ -446,8 +446,8 @@ class RequestEventDAO:
             .order_by(desc('count'), T.c['ERROR_TYPE'])
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [self._validate_row(ErrorDetail, FIELD_NAMES, row) for row in res]
 
     def _request_columns(self) -> list[ColumnElement[Any]]:
@@ -471,7 +471,7 @@ class RequestEventDAO:
             T.c['TAGS'].label('tags'),
         ]
 
-    def get_requests_paginated(
+    async def get_requests_paginated(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -507,8 +507,8 @@ class RequestEventDAO:
             .group_by('hour')
             .order_by(desc('hour'))
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(hours_stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(hours_stmt)).all()
         hours = [tuple(row) for row in rows]
         total = sum(requests for _, requests in hours)
         window = page_window(hours, (params.page - 1) * params.size, params.size)
@@ -531,32 +531,11 @@ class RequestEventDAO:
             .limit(params.size)
             .offset(window.offset)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
         return Page.create(rows, params, total=total)
 
-    def get_http_status_by_request_uuids(
-        self,
-        request_uuids: list[str],
-    ) -> dict[str, int]:
-        if not request_uuids:
-            return {}
-
-        T = self.T
-        stmt = (
-            select(
-                T.c['REQUEST_UUID'].label('request_uuid'),
-                T.c['HTTP_STATUS_CODE'].label('http_status_code'),
-            )
-            .select_from(RequestEvent)
-            .where(T.c['REQUEST_UUID'].in_(request_uuids))
-        )
-
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
-            return {str(row.request_uuid): row.http_status_code for row in res}
-
-    def get_request(
+    async def get_request(
         self, project_uuid: UUID, request_uuid: UUID
     ) -> Row[*tuple[Any, ...]] | None:
         """One request of the project by its UUID, or None if there is none."""
@@ -574,10 +553,10 @@ class RequestEventDAO:
             .limit(1)
         )
 
-        with self.db.begin_session() as session:
-            return session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            return (await session.execute(stmt)).first()
 
-    def get_distinct_tags(self, project_uuid: UUID) -> list[str]:
+    async def get_distinct_tags(self, project_uuid: UUID) -> list[str]:
         T = self.T
         tag = F.arrayJoin(T.c['TAGS'])
         stmt = (
@@ -585,10 +564,12 @@ class RequestEventDAO:
             .select_from(RequestEvent)
             .where(T.c['PROJECT_UUID'] == str(project_uuid))
         )
-        with self.db.begin_session() as session:
-            return sorted(row[0] for row in session.execute(stmt).fetchall())
+        async with self.db.begin_session() as session:
+            return sorted(row[0] for row in (await session.execute(stmt)).fetchall())
 
-    def get_distinct_tag_values(self, project_uuid: UUID, tag_key: str) -> list[str]:
+    async def get_distinct_tag_values(
+        self, project_uuid: UUID, tag_key: str
+    ) -> list[str]:
         T = self.T
         prefix = f'{tag_key}='
         tags_sq = (
@@ -601,5 +582,5 @@ class RequestEventDAO:
         stmt = select(F.distinct(F.substring(tag, F.length(prefix) + 1))).where(
             F.startsWith(tag, prefix)
         )
-        with self.db.begin_session() as session:
-            return sorted(row[0] for row in session.execute(stmt).fetchall())
+        async with self.db.begin_session() as session:
+            return sorted(row[0] for row in (await session.execute(stmt)).fetchall())

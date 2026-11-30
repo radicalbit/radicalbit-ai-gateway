@@ -14,7 +14,7 @@ class AlertDAO:
         self.db = database
         self.T = Alert.__table__
 
-    def get_history(
+    async def get_history(
         self,
         _from: datetime,
         _to: datetime,
@@ -43,8 +43,8 @@ class AlertDAO:
             .group_by(T.c['RULE_UUID'], bucket_start)
             .order_by(T.c['RULE_UUID'], bucket_start)
         )
-        with self.db.begin_session() as session:
-            rows = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
 
         return [
             AlertHistoryBucket(

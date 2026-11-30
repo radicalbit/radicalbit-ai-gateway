@@ -81,7 +81,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         super().setUpClass()
         cls.otel_traces_dao = OtelTracesDAO(cls.db)
 
-    def test_get_span_latencies(self):
+    async def test_get_span_latencies(self):
         durations = [
             ('invoke', 100),
             ('invoke', 200),
@@ -102,25 +102,25 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def latencies(**window):
-            res = self.otel_traces_dao.get_span_latencies(
+        async def latencies(**window):
+            res = await self.otel_traces_dao.get_span_latencies(
                 project_uuid=TEST_PROJECT_UUID, route_names=None, **window
             )
             return [(r.span_name, (r.p50, r.p90, r.p95, r.p99)) for r in res]
 
         # Durations come back in milliseconds, one row per span name.
-        assert latencies(**WINDOW) == [
+        assert await latencies(**WINDOW) == [
             ('invoke', _approx(250, 370, 385, 397)),
             ('set_cached_response', _approx(15, 19, 19.5, 19.9)),
             ('single', _approx(500, 500, 500, 500)),
         ]
-        assert latencies(_from=None, _to=None) == [
+        assert await latencies(_from=None, _to=None) == [
             ('invoke', _approx(300, 760, 880, 976)),
             ('set_cached_response', _approx(15, 19, 19.5, 19.9)),
             ('single', _approx(500, 500, 500, 500)),
         ]
 
-    def test_category_latencies(self):
+    async def test_category_latencies(self):
         def categorized(at, name, ms, category):
             return _span(
                 at,
@@ -141,8 +141,8 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         )
         dao = self.otel_traces_dao
 
-        def by_category(include_others):
-            res = dao.get_category_latencies(
+        async def by_category(include_others):
+            res = await dao.get_category_latencies(
                 project_uuid=TEST_PROJECT_UUID,
                 route_names=None,
                 **WINDOW,
@@ -150,8 +150,8 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             )
             return [(r.category, r.p50, r.p99) for r in res]
 
-        def by_category_and_span(include_others, window: _Window = WINDOW):
-            res = dao.get_category_span_latencies(
+        async def by_category_and_span(include_others, window: _Window = WINDOW):
+            res = await dao.get_category_span_latencies(
                 project_uuid=TEST_PROJECT_UUID,
                 route_names=None,
                 **window,
@@ -162,21 +162,25 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         cache = ('cache', *_approx(50, 50))
         invocation = ('invocation', *_approx(125, 150))
         # Spans without a category are dropped unless include_others.
-        assert by_category(False) == [cache, invocation]
-        assert by_category(True) == [cache, invocation, ('other', *_approx(200, 200))]
+        assert await by_category(False) == [cache, invocation]
+        assert await by_category(True) == [
+            cache,
+            invocation,
+            ('other', *_approx(200, 200)),
+        ]
         spans = [
             ('cache', 'get_cached_response', pytest.approx(50, abs=1.0)),
             ('invocation', 'invoke_anthropic', pytest.approx(150, abs=1.0)),
             ('invocation', 'invoke_openai', pytest.approx(100, abs=1.0)),
         ]
-        assert by_category_and_span(False) == spans
-        assert by_category_and_span(True) == [
+        assert await by_category_and_span(False) == spans
+        assert await by_category_and_span(True) == [
             *spans,
             ('other', 'unknown_span', pytest.approx(200, abs=1.0)),
         ]
-        assert by_category_and_span(False, EMPTY_WINDOW) == []
+        assert await by_category_and_span(False, EMPTY_WINDOW) == []
 
-    def test_get_spans_by_trace_id_reads_category_and_kind(self):
+    async def test_get_spans_by_trace_id_reads_category_and_kind(self):
         self.insert(
             [
                 _span(
@@ -194,7 +198,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
         spans = {
             s.span_id: s
-            for s in self.otel_traces_dao.get_spans_by_trace_id(
+            for s in await self.otel_traces_dao.get_spans_by_trace_id(
                 TEST_PROJECT_UUID, 'trace-cat'
             )
         }
@@ -205,7 +209,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         assert spans['span-bare'].operation_category == ''
         assert spans['span-bare'].span_kind == ''
 
-    def test_get_spans_by_trace_id_reads_the_fallback_flag(self):
+    async def test_get_spans_by_trace_id_reads_the_fallback_flag(self):
         flag = 'decision.response.fallback_triggered'
         self.insert(
             [
@@ -228,7 +232,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
         spans = {
             s.span_id: s
-            for s in self.otel_traces_dao.get_spans_by_trace_id(
+            for s in await self.otel_traces_dao.get_spans_by_trace_id(
                 TEST_PROJECT_UUID, 'trace-fb'
             )
         }
@@ -237,7 +241,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         assert spans['span-primary'].fallback_triggered is False
         assert spans['span-bare'].fallback_triggered is False
 
-    def test_get_spans_by_trace_id_reads_the_gen_ai_provider(self):
+    async def test_get_spans_by_trace_id_reads_the_gen_ai_provider(self):
         self.insert(
             [
                 _span(
@@ -252,7 +256,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
         spans = {
             s.span_id: s
-            for s in self.otel_traces_dao.get_spans_by_trace_id(
+            for s in await self.otel_traces_dao.get_spans_by_trace_id(
                 TEST_PROJECT_UUID, 'trace-gp'
             )
         }
@@ -260,7 +264,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         assert spans['span-call'].gen_ai_provider == 'anthropic'
         assert spans['span-bare'].gen_ai_provider == ''
 
-    def test_get_spans_by_trace_id(self):
+    async def test_get_spans_by_trace_id(self):
         meta = _meta('test-route', KEY_1, 'test-key', GROUP_1, 'test-group')
         self.insert(
             [
@@ -340,13 +344,13 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
                 tags=tags or [],
             )
 
-        def spans(trace_id):
-            return self.otel_traces_dao.get_spans_by_trace_id(
+        async def spans(trace_id):
+            return await self.otel_traces_dao.get_spans_by_trace_id(
                 TEST_PROJECT_UUID, trace_id
             )
 
         assert {
-            trace_id: spans(trace_id)
+            trace_id: await spans(trace_id)
             for trace_id in ('trace-123', 'trace-multi', 'trace-error', 'missing')
         } == {
             'trace-123': [record('trace-123', 'span-1')],
@@ -375,7 +379,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             'missing': [],
         }
 
-    def test_get_span_by_trace_and_span_id(self):
+    async def test_get_span_by_trace_and_span_id(self):
         request_uuid = '12345678-1234-5678-1234-567812345678'
         full_attrs = {
             **_meta('test-route', KEY_3, 'test-key', GROUP_3, 'test-group'),
@@ -406,7 +410,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         )
         get = self.otel_traces_dao.get_span_by_trace_and_span_id
         project_attr = {f'{PROP}project_uuid': str(TEST_PROJECT_UUID)}
-        assert get(TEST_PROJECT_UUID, 'trace-123', 'span-456') == SpanRecord(
+        assert await get(TEST_PROJECT_UUID, 'trace-123', 'span-456') == SpanRecord(
             timestamp=T0,
             trace_id='trace-123',
             request_uuid=request_uuid,
@@ -427,7 +431,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             status_message='',
             events=[],
         )
-        with_events = get(TEST_PROJECT_UUID, 'trace-with-events', 'span-events')
+        with_events = await get(TEST_PROJECT_UUID, 'trace-with-events', 'span-events')
         assert with_events is not None
         assert (
             with_events.status_code,
@@ -446,11 +450,14 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         assert [sorted(e) for e in with_events.events] == [
             ['attributes', 'name', 'timestamp']
         ] * 2
-        assert get(TEST_PROJECT_UUID, 'nonexistent-trace', 'nonexistent-span') is None
+        assert (
+            await get(TEST_PROJECT_UUID, 'nonexistent-trace', 'nonexistent-span')
+            is None
+        )
         # The span exists, but in another trace.
-        assert get(TEST_PROJECT_UUID, 'wrong-trace', 'span-456') is None
+        assert await get(TEST_PROJECT_UUID, 'wrong-trace', 'span-456') is None
 
-    def test_spans_stats_by_request_uuid_and_trace_id(self):
+    async def test_spans_stats_by_request_uuid_and_trace_id(self):
         def span(request, at, status='STATUS_CODE_OK', tokens=(0, 0)):
             attrs = {f'{PROP}request_uuid': request}
             if tokens[0]:
@@ -486,17 +493,20 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             'req-c': SpanStats(span_count=1, input_tokens=999, last_span=T0 + 2 * SEC),
         }
         dao = self.otel_traces_dao
-        assert dao.get_spans_stats_by_request_uuids([]) == {}
-        assert dao.get_spans_stats_by_request_uuids([*expected, 'unknown']) == expected
-        assert dao.get_spans_stats_by_request_uuids(['req-b']) == {
+        assert await dao.get_spans_stats_by_request_uuids([]) == {}
+        assert (
+            await dao.get_spans_stats_by_request_uuids([*expected, 'unknown'])
+            == expected
+        )
+        assert await dao.get_spans_stats_by_request_uuids(['req-b']) == {
             'req-b': expected['req-b']
         }
-        assert dao.get_spans_stats_by_trace_ids([]) == {}
-        assert dao.get_spans_stats_by_trace_ids(
+        assert await dao.get_spans_stats_by_trace_ids([]) == {}
+        assert await dao.get_spans_stats_by_trace_ids(
             [f'trace-{r}' for r in (*expected, 'unknown')]
         ) == {f'trace-{r}': stats for r, stats in expected.items()}
 
-    def test_span_lookups_by_trace_id_keep_to_the_date_window(self):
+    async def test_span_lookups_by_trace_id_keep_to_the_date_window(self):
         def root(trace_id, at):
             return _span(at, trace_id=trace_id, parent_span_id='', status_code='Error')
 
@@ -505,10 +515,14 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         window = ((T0 - D).date(), T0.date())
         dao = self.otel_traces_dao
 
-        assert set(dao.get_spans_stats_by_trace_ids(trace_ids, *window)) == {'trace-in'}
-        assert dao.get_root_span_error_by_trace_ids(trace_ids, *window) == {'trace-in'}
+        assert set(await dao.get_spans_stats_by_trace_ids(trace_ids, *window)) == {
+            'trace-in'
+        }
+        assert await dao.get_root_span_error_by_trace_ids(trace_ids, *window) == {
+            'trace-in'
+        }
 
-    def test_get_traces_chart_data(self):
+    async def test_get_traces_chart_data(self):
         def root(trace_id, at, status='Unset'):
             return _span(at, trace_id=trace_id, span_id='root', status_code=status)
 
@@ -538,8 +552,8 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def chart(granularity, **window):
-            res = self.otel_traces_dao.get_traces_chart_data(
+        async def chart(granularity, **window):
+            res = await self.otel_traces_dao.get_traces_chart_data(
                 project_uuid=TEST_PROJECT_UUID,
                 route_names=None,
                 **(window or {'_from': T0, '_to': T0 + 2 * H}),
@@ -551,7 +565,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             )
 
         t0, t1 = int(T0.timestamp()), int((T0 + H).timestamp())
-        assert chart('hours') == [
+        assert await chart('hours') == [
             (T0, t0, 'error', 2),
             (T0, t0, 'success', 2),
             (T0, t0, 'warning', 1),
@@ -561,14 +575,14 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         # and come back as naive UTC dates.
         week = dt.datetime(2025, 1, 6)
         week_ts = int(week.replace(tzinfo=dt.timezone.utc).timestamp())
-        assert chart('weeks') == [
+        assert await chart('weeks') == [
             (week, week_ts, 'error', 2),
             (week, week_ts, 'success', 3),
             (week, week_ts, 'warning', 1),
         ]
-        assert chart('hours', **EMPTY_WINDOW) == []
+        assert await chart('hours', **EMPTY_WINDOW) == []
 
-    def test_get_latencies(self):
+    async def test_get_latencies(self):
         roots = [100, 200, 300, 400]
         self.insert(
             [
@@ -588,8 +602,8 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def latencies(_from):
-            res = self.otel_traces_dao.get_latencies(
+        async def latencies(_from):
+            res = await self.otel_traces_dao.get_latencies(
                 project_uuid=TEST_PROJECT_UUID,
                 route_names=None,
                 _from=_from,
@@ -597,10 +611,10 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             )
             return (res.p50, res.p90, res.p95, res.p99)
 
-        assert latencies(T0) == _approx(250, 370, 385, 397)
-        assert latencies(T0 + D) == _approx(500, 500, 500, 500)
+        assert await latencies(T0) == _approx(250, 370, 385, 397)
+        assert await latencies(T0 + D) == _approx(500, 500, 500, 500)
 
-    def test_get_root_traces_paginated(self):
+    async def test_get_root_traces_paginated(self):
         days = [T0 + n * D for n in range(4)]
         roots = []
 
@@ -668,20 +682,20 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         )
         dao = self.otel_traces_dao
 
-        def page(day=None, page=1, size=20, **filters):
+        async def page(day=None, page=1, size=20, **filters):
             args = dict.fromkeys(
                 ['route_names', 'group_uuids', 'key_uuids', '_from', '_to']
             )
             if day:
                 args.update(_from=day, _to=day + D)
-            return dao.get_root_traces_paginated(
+            return await dao.get_root_traces_paginated(
                 project_uuid=TEST_PROJECT_UUID,
                 params=Params(page=page, size=size),
                 **{**args, **filters},
             )
 
-        def ids(day=None, **filters):
-            return [r.trace_id for r in page(day, **filters).items]
+        async def ids(day=None, **filters):
+            return [r.trace_id for r in (await page(day, **filters)).items]
 
         # Most recent first, root spans only, metadata from the root's attributes.
         rows = [
@@ -696,7 +710,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
                 r.tags,
                 r.request_type,
             )
-            for r in page(days[0]).items
+            for r in (await page(days[0])).items
         ]
         assert rows == [
             ('later', '', '', '', '', '', pytest.approx(200.0, abs=0.01), [], ''),
@@ -715,11 +729,11 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
         group_1, group_2 = UUID(GROUP_1), UUID(GROUP_2)
         assert {
-            'group': ids(days[1], group_uuids=[group_1]),
-            'key': ids(days[1], key_uuids=[UUID(KEY_1)]),
-            'groups': ids(days[1], group_uuids=[group_1, group_2]),
-            'route': ids(days[1], route_names=['route-b']),
-            'combined': ids(
+            'group': await ids(days[1], group_uuids=[group_1]),
+            'key': await ids(days[1], key_uuids=[UUID(KEY_1)]),
+            'groups': await ids(days[1], group_uuids=[group_1, group_2]),
+            'route': await ids(days[1], route_names=['route-b']),
+            'combined': await ids(
                 days[1],
                 route_names=['route-a', 'route-b'],
                 group_uuids=[group_1],
@@ -733,18 +747,20 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             'combined': ['f4', 'f1'],
         }
 
-        assert {r.trace_id: r.tags for r in page(days[2]).items} == {
+        assert {r.trace_id: r.tags for r in (await page(days[2])).items} == {
             'g1': ['env=prod', 'cost_center=retail'],
             'g2': ['env=staging', 'cost_center=retail'],
             'g3': ['env=prod', 'cost_center=marketing'],
             'g4': [],
         }
-        assert ids(days[2], tags=['env=prod', 'env=staging', 'cost_center=retail']) == [
+        assert await ids(
+            days[2], tags=['env=prod', 'env=staging', 'cost_center=retail']
+        ) == [
             'g2',
             'g1',
         ]
 
-        assert {r.trace_id: r.request_type for r in page(days[3]).items} == {
+        assert {r.trace_id: r.request_type for r in (await page(days[3])).items} == {
             't-chat': 'chat_completions',
             't-responses': 'chat_completions',
             't-embed': 'embeddings',
@@ -753,7 +769,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             't-mcp': 'mcp',
             't-other': '',
         }
-        by_type = page(
+        by_type = await page(
             days[3], request_types=[RequestType.CHAT_COMPLETIONS, RequestType.MCP]
         )
         assert ([r.trace_id for r in by_type.items], by_type.total) == (
@@ -763,7 +779,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
         # Pages split the whole list, newest first, without overlap.
         newest_first = [trace_id for _, trace_id in sorted(roots, reverse=True)]
-        page_1, page_2 = page(size=2), page(page=2, size=2)
+        page_1, page_2 = await page(size=2), await page(page=2, size=2)
         assert (
             [r.trace_id for r in page_1.items],
             [r.trace_id for r in page_2.items],
@@ -772,7 +788,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
 
     # --- filters shared by the latency, chart and trace list queries ---
 
-    def _query_all(self, route_names=None, _from=None, _to=None, tags=None):
+    async def _query_all(self, route_names=None, _from=None, _to=None, tags=None):
         """Run each filtered query; return what each one saw."""
         dao = self.otel_traces_dao
         filters: _Filters = {
@@ -784,33 +800,37 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
         }
         return {
             'span_latencies': [
-                (r.span_name, r.p50) for r in dao.get_span_latencies(**filters)
+                (r.span_name, r.p50) for r in await dao.get_span_latencies(**filters)
             ],
-            'latencies': dao.get_latencies(**filters).p50,
+            'latencies': (await dao.get_latencies(**filters)).p50,
             'category_latencies': [
                 (r.category, r.p50)
-                for r in dao.get_category_latencies(**filters, include_others=True)
+                for r in await dao.get_category_latencies(
+                    **filters, include_others=True
+                )
             ],
             'chart': sum(
                 p.total_requests
-                for p in dao.get_traces_chart_data(**filters, granularity='hours')
+                for p in await dao.get_traces_chart_data(**filters, granularity='hours')
             ),
             'traces': [
                 r.trace_id
-                for r in dao.get_root_traces_paginated(
-                    **filters,
-                    group_uuids=None,
-                    key_uuids=None,
-                    params=Params(page=1, size=10),
+                for r in (
+                    await dao.get_root_traces_paginated(
+                        **filters,
+                        group_uuids=None,
+                        key_uuids=None,
+                        params=Params(page=1, size=10),
+                    )
                 ).items
             ],
         }
 
-    def test_queries_apply_route_time_and_tag_filters(self):
+    async def test_queries_apply_route_time_and_tag_filters(self):
         base_time = T0
         window = {'_from': base_time, '_to': base_time + H}
 
-        empty = self._query_all(**window)
+        empty = await self._query_all(**window)
         assert empty['span_latencies'] == []
         # ClickHouse returns nan for empty quantile results
         assert empty['latencies'] is None or math.isnan(empty['latencies'])
@@ -844,7 +864,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             with self.subTest(dimension=dimension):
                 self.insert([kept(), root_span('decoy', 'other', 999, at, route, tag)])
 
-                res = self._query_all(**filters)
+                res = await self._query_all(**filters)
 
                 assert res['span_latencies'] == [
                     ('invoke', pytest.approx(100.0, abs=1.0))

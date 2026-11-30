@@ -74,12 +74,12 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
         super().setUpClass()
         cls.alert_dao = AlertDAO(cls.db)
 
-    def history(self, **kwargs) -> list[AlertHistoryBucket]:
+    async def history(self, **kwargs) -> list[AlertHistoryBucket]:
         kwargs.setdefault('_from', DAY_START)
         kwargs.setdefault('_to', DAY_END)
-        return self.alert_dao.get_history(**kwargs)
+        return await self.alert_dao.get_history(**kwargs)
 
-    def test_alerts_in_the_same_hour_share_a_bucket_split_by_outcome(self):
+    async def test_alerts_in_the_same_hour_share_a_bucket_split_by_outcome(self):
         self.insert(
             [
                 alert(timestamp=TEN + dt.timedelta(minutes=5)),
@@ -88,9 +88,9 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        assert self.history() == [bucket(TEN, sent=2, failed=1)]
+        assert await self.history() == [bucket(TEN, sent=2, failed=1)]
 
-    def test_each_rule_and_hour_gets_its_own_bucket(self):
+    async def test_each_rule_and_hour_gets_its_own_bucket(self):
         self.insert(
             [
                 alert(timestamp=TEN),
@@ -99,18 +99,18 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        assert self.history() == [
+        assert await self.history() == [
             bucket(TEN, sent=1),
             bucket(ELEVEN, failed=1),
             bucket(TEN, sent=1, rule_uuid=RULE_B, rule_name='rule-b'),
         ]
 
-    def test_a_window_alert_counts_once_whatever_events_it_covers(self):
+    async def test_a_window_alert_counts_once_whatever_events_it_covers(self):
         self.insert([alert(count=7)])
 
-        assert self.history() == [bucket(TEN, sent=1)]
+        assert await self.history() == [bucket(TEN, sent=1)]
 
-    def test_the_range_includes_its_start_and_excludes_its_end(self):
+    async def test_the_range_includes_its_start_and_excludes_its_end(self):
         self.insert(
             [
                 alert(timestamp=TEN - dt.timedelta(microseconds=1)),
@@ -119,9 +119,9 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        assert self.history(_from=TEN, _to=ELEVEN) == [bucket(TEN, sent=1)]
+        assert await self.history(_from=TEN, _to=ELEVEN) == [bucket(TEN, sent=1)]
 
-    def test_the_rule_filter_keeps_only_that_rule(self):
+    async def test_the_rule_filter_keeps_only_that_rule(self):
         self.insert(
             [
                 alert(timestamp=TEN),
@@ -129,11 +129,11 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        assert self.history(rule_uuid=RULE_B) == [
+        assert await self.history(rule_uuid=RULE_B) == [
             bucket(TEN, sent=1, rule_uuid=RULE_B, rule_name='rule-b'),
         ]
 
-    def test_a_renamed_rule_shows_under_its_latest_name(self):
+    async def test_a_renamed_rule_shows_under_its_latest_name(self):
         self.insert(
             [
                 alert(timestamp=TEN, rule_name='old name'),
@@ -141,7 +141,7 @@ class AlertDAOHistoryTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        assert self.history() == [bucket(TEN, sent=2, rule_name='new name')]
+        assert await self.history() == [bucket(TEN, sent=2, rule_name='new name')]
 
-    def test_no_alerts_means_no_buckets(self):
-        assert self.history() == []
+    async def test_no_alerts_means_no_buckets(self):
+        assert await self.history() == []

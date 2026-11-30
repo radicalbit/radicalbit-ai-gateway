@@ -42,7 +42,7 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
         super().setUpClass()
         cls.request_event_dao = RequestEventDAO(cls.db)
 
-    def test_chart_data_buckets_filter_route_status_and_time(self):
+    async def test_chart_data_buckets_filter_route_status_and_time(self):
         dao = self.request_event_dao
         window = (T0, T0 + 2 * H)
         empty_window = (T0 - D, T0 - D + 2 * H)
@@ -63,63 +63,63 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def chart(_from, _to, granularity, tz=0, route='rb-gateway'):
-            res = dao.get_request_chart_data(
+        async def chart(_from, _to, granularity, tz=0, route='rb-gateway'):
+            res = await dao.get_request_chart_data(
                 PROJECT, route, _from, _to, granularity, tz
             )
             return [(p.bucket, p.total_requests) for p in res]
 
-        def grouped(_from, _to, granularity):
-            res = dao.get_request_chart_data_grouped(
+        async def grouped(_from, _to, granularity):
+            res = await dao.get_request_chart_data_grouped(
                 PROJECT, 'rb-gateway', _from, _to, granularity, 0
             )
             return [(p.bucket, p.success_count, p.error_count) for p in res]
 
-        def errors(route, _from, _to, granularity='hours'):
-            res = dao.get_request_error_chart_data(
+        async def errors(route, _from, _to, granularity='hours'):
+            res = await dao.get_request_error_chart_data(
                 PROJECT, route, granularity, _from, _to, 0
             )
             return [(p.bucket, p.total_requests) for p in res]
 
         # Hourly buckets count rb-gateway only; other-route is filtered out.
-        assert chart(*window, 'hours') == [(T0, 2), (T0 + H, 2)]
+        assert await chart(*window, 'hours') == [(T0, 2), (T0 + H, 2)]
         # A whole-hour offset keeps hour buckets on the same instants.
-        hourly_gmt1 = dao.get_request_chart_data(
+        hourly_gmt1 = await dao.get_request_chart_data(
             PROJECT, 'rb-gateway', *window, 'hours', 3600
         )
         assert [(p.bucket, p.total_requests, p.timestamp) for p in hourly_gmt1] == [
             (T0, 2, int(T0.timestamp())),
             (T0 + H, 2, int((T0 + H).timestamp())),
         ]
-        assert chart(*two_days, 'days') == [
+        assert await chart(*two_days, 'days') == [
             (_midnight(T0), 5),
             (_midnight(T0 + D), 2),
         ]
         # GMT+3: 22:00 UTC falls into the next local day, buckets start 21:00 UTC.
         local_midnight = _midnight(T0) - 3 * H
-        assert chart(*two_days, 'days', tz=3 * 3600) == [
+        assert await chart(*two_days, 'days', tz=3 * 3600) == [
             (local_midnight, 4),
             (local_midnight + D, 2),
             (local_midnight + 2 * D, 1),
         ]
-        assert grouped(*window, 'hours') == [(T0, 1, 1), (T0 + H, 2, 0)]
+        assert await grouped(*window, 'hours') == [(T0, 1, 1), (T0 + H, 2, 0)]
         # The error chart drops successes and other routes.
-        assert errors('other-route', *window) == [(T0, 2), (T0 + H, 1)]
-        assert errors('rb-gateway', *two_days, 'days') == [
+        assert await errors('other-route', *window) == [(T0, 2), (T0 + H, 1)]
+        assert await errors('rb-gateway', *two_days, 'days') == [
             (_midnight(T0), 1),
             (_midnight(T0 + D), 1),
         ]
-        assert errors(None, None, None) == []
-        assert chart(*empty_window, 'hours') == []
-        assert grouped(*empty_window, 'hours') == []
-        assert errors('rb-gateway', *empty_window) == []
+        assert await errors(None, None, None) == []
+        assert await chart(*empty_window, 'hours') == []
+        assert await grouped(*empty_window, 'hours') == []
+        assert await errors('rb-gateway', *empty_window) == []
 
-    def test_request_stats_global_and_most_requested_route(self):
+    async def test_request_stats_global_and_most_requested_route(self):
         dao = self.request_event_dao
         window = (T0, T0 + H)
         routes = ['route-a', 'route-b']
-        assert dao.get_request_stats_global(PROJECT, *window) == RequestStats()
-        assert dao.get_most_requested_route(PROJECT, routes, *window) is None
+        assert await dao.get_request_stats_global(PROJECT, *window) == RequestStats()
+        assert await dao.get_most_requested_route(PROJECT, routes, *window) is None
 
         self.insert(
             [
@@ -145,27 +145,27 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
         )
 
         stats = dao.get_request_stats_global
-        assert stats(PROJECT, *window) == RequestStats(
+        assert await stats(PROJECT, *window) == RequestStats(
             successful_requests=2,
             error_requests=2,
             total_requests=4,
             last_request_timestamp=T0 + 30 * M,
         )
-        assert stats(PROJECT, None, None) == RequestStats(
+        assert await stats(PROJECT, None, None) == RequestStats(
             successful_requests=4,
             error_requests=2,
             total_requests=6,
             last_request_timestamp=T0 + 10 * D,
         )
         assert {
-            'window': dao.get_most_requested_route(PROJECT, routes, *window),
-            'later': dao.get_most_requested_route(
+            'window': await dao.get_most_requested_route(PROJECT, routes, *window),
+            'later': await dao.get_most_requested_route(
                 PROJECT, routes, T0 + 2 * H, T0 + 11 * D
             ),
-            'no_routes': dao.get_most_requested_route(PROJECT, [], None, None),
+            'no_routes': await dao.get_most_requested_route(PROJECT, [], None, None),
         } == {'window': 'route-a', 'later': 'route-b', 'no_routes': None}
 
-    def test_get_most_route_with_error(self):
+    async def test_get_most_route_with_error(self):
         # Each day is a separate scenario, queried over its own one-hour window.
         days = [T0 + n * D for n in range(6)]
         self.insert(
@@ -197,13 +197,13 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
             ]
         )
 
-        def worst(day):
-            res = self.request_event_dao.get_most_route_with_error(
+        async def worst(day):
+            res = await self.request_event_dao.get_most_route_with_error(
                 PROJECT, ['route-a', 'route-b'], day, day + H
             )
             return res and (res.route_name, res.error_perc)
 
-        assert [worst(day) for day in days] == [
+        assert [await worst(day) for day in days] == [
             None,
             None,
             ('route-a', pytest.approx(40.0)),
@@ -212,6 +212,39 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
             ('route-b', 25.0),
         ]
         assert (
-            self.request_event_dao.get_most_route_with_error(PROJECT, [], None, None)
+            await self.request_event_dao.get_most_route_with_error(
+                PROJECT, [], None, None
+            )
             is None
         )
+
+    async def test_error_breakdown_counts_errors_by_type(self):
+        def err(route, at, status, error_type):
+            return _event(route, at, status, error_type=error_type)
+
+        self.insert(
+            [
+                _event('route-A', T0),
+                err('route-A', T0 + M, HE, 'RateLimit'),
+                err('route-A', T0 + 2 * M, HE, 'RateLimit'),
+                err('route-A', T0 + 3 * M, UE, 'Timeout'),
+                err('route-B', T0 + 4 * M, HE, 'Timeout'),
+                err('route-B', T0 + 5 * M, UE, 'Auth'),
+                err('route-A', T0 + D, HE, 'RateLimit'),
+            ]
+        )
+
+        async def breakdown(route, _from=T0, _to=T0 + H):
+            res = await self.request_event_dao.get_error_breakdown(
+                PROJECT, route, _from, _to
+            )
+            return [(e.error_type, e.count) for e in res]
+
+        # Most frequent first; equal counts by error type.
+        assert await breakdown(None) == [('RateLimit', 2), ('Timeout', 2), ('Auth', 1)]
+        assert await breakdown('route-A') == [('RateLimit', 2), ('Timeout', 1)]
+        assert await breakdown('route-A', None, None) == [
+            ('RateLimit', 3),
+            ('Timeout', 1),
+        ]
+        assert await breakdown('route-C') == []

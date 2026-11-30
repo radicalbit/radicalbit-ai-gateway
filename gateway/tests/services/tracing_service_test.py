@@ -1,13 +1,11 @@
 import datetime as dt
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 from fastapi_pagination import Page, Params
 import pytest
 from typing_extensions import override
-
-from tests.common.worker import in_worker
 
 from radicalbit_ai_gateway.db.dao.otel_traces_dao import OtelTracesDAO
 from radicalbit_ai_gateway.db.models.trace import (
@@ -38,7 +36,7 @@ from radicalbit_ai_gateway.utils.exceptions import GatewayNotFoundError
 PROJECT_UUID = UUID('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 
 
-class TracingServiceTest(unittest.TestCase):
+class TracingServiceTest(unittest.IsolatedAsyncioTestCase):
     @override
     def setUp(self):
         self.otel_traces_dao = MagicMock(spec_set=OtelTracesDAO)
@@ -59,9 +57,9 @@ class TracingServiceTest(unittest.TestCase):
             UUID('550e8400-e29b-41d4-a716-446655440004'): 'my-group',
         }
 
-    def test_get_traces_chart_data(self):
+    async def test_get_traces_chart_data(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_traces_chart_data = MagicMock(
+        self.otel_traces_dao.get_traces_chart_data = AsyncMock(
             return_value=[
                 TracesChartDataPoint(
                     bucket=base_time, trace_status='success', total_requests=7
@@ -75,7 +73,7 @@ class TracingServiceTest(unittest.TestCase):
         _from = base_time
         _to = base_time + dt.timedelta(hours=1)
 
-        res = self.tracing_service.get_traces_chart_data(
+        res = await self.tracing_service.get_traces_chart_data(
             project_uuid=PROJECT_UUID,
             route_names=['rb-gateway'],
             _from=_from,
@@ -92,11 +90,11 @@ class TracingServiceTest(unittest.TestCase):
         assert series['warning'][0] == 0.0
         assert series['error'][0] == 1.0
 
-    def test_get_traces_chart_data_empty(self):
+    async def test_get_traces_chart_data_empty(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_traces_chart_data = MagicMock(return_value=[])
+        self.otel_traces_dao.get_traces_chart_data = AsyncMock(return_value=[])
 
-        res = self.tracing_service.get_traces_chart_data(
+        res = await self.tracing_service.get_traces_chart_data(
             project_uuid=PROJECT_UUID,
             route_names=None,
             _from=base_time,
@@ -108,9 +106,9 @@ class TracingServiceTest(unittest.TestCase):
             granularity='hours', timestamp=[], data=[], total=0
         )
 
-    def test_get_traces_chart_data_merges_error_statuses(self):
+    async def test_get_traces_chart_data_merges_error_statuses(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_traces_chart_data = MagicMock(
+        self.otel_traces_dao.get_traces_chart_data = AsyncMock(
             return_value=[
                 TracesChartDataPoint(
                     bucket=base_time, trace_status='success', total_requests=5
@@ -127,7 +125,7 @@ class TracingServiceTest(unittest.TestCase):
         _from = base_time
         _to = base_time + dt.timedelta(hours=0)
 
-        res = self.tracing_service.get_traces_chart_data(
+        res = await self.tracing_service.get_traces_chart_data(
             project_uuid=PROJECT_UUID,
             route_names=None,
             _from=_from,
@@ -141,13 +139,13 @@ class TracingServiceTest(unittest.TestCase):
         assert series['warning'][0] == 0.0
         assert series['error'][0] == 2.0
 
-    def test_get_latencies(self):
+    async def test_get_latencies(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_latencies = MagicMock(
+        self.otel_traces_dao.get_latencies = AsyncMock(
             return_value=TraceLatencies(p50=100.0, p90=200.0, p95=250.0, p99=400.0)
         )
 
-        res = self.tracing_service.get_latencies(
+        res = await self.tracing_service.get_latencies(
             project_uuid=PROJECT_UUID,
             route_names=['route-a'],
             _from=base_time,
@@ -160,9 +158,9 @@ class TracingServiceTest(unittest.TestCase):
         assert res.p95 == 250.0
         assert res.p99 == 400.0
 
-    def test_get_span_latencies(self):
+    async def test_get_span_latencies(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_span_latencies = MagicMock(
+        self.otel_traces_dao.get_span_latencies = AsyncMock(
             return_value=[
                 SpanLatencies(
                     span_name='invoke', p50=100.0, p90=200.0, p95=250.0, p99=400.0
@@ -177,7 +175,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        res = self.tracing_service.get_span_latencies(
+        res = await self.tracing_service.get_span_latencies(
             project_uuid=PROJECT_UUID,
             route_names=['route-a'],
             _from=base_time,
@@ -194,9 +192,9 @@ class TracingServiceTest(unittest.TestCase):
 
     # --- get_grouped_span_latencies tests ---
 
-    def test_get_grouped_span_latencies(self):
+    async def test_get_grouped_span_latencies(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_category_latencies = MagicMock(
+        self.otel_traces_dao.get_category_latencies = AsyncMock(
             return_value=[
                 CategoryLatencies(
                     category='invocation',
@@ -210,7 +208,7 @@ class TracingServiceTest(unittest.TestCase):
                 ),
             ]
         )
-        self.otel_traces_dao.get_category_span_latencies = MagicMock(
+        self.otel_traces_dao.get_category_span_latencies = AsyncMock(
             return_value=[
                 CategorySpanLatencies(
                     category='invocation',
@@ -239,7 +237,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        res = self.tracing_service.get_grouped_span_latencies(
+        res = await self.tracing_service.get_grouped_span_latencies(
             project_uuid=PROJECT_UUID,
             route_names=['route-a'],
             _from=base_time,
@@ -260,11 +258,11 @@ class TracingServiceTest(unittest.TestCase):
         assert len(cache.spans) == 1
         assert cache.spans[0].span_name == 'get_cached_response'
 
-    def test_get_grouped_span_latencies_empty(self):
-        self.otel_traces_dao.get_category_latencies = MagicMock(return_value=[])
-        self.otel_traces_dao.get_category_span_latencies = MagicMock(return_value=[])
+    async def test_get_grouped_span_latencies_empty(self):
+        self.otel_traces_dao.get_category_latencies = AsyncMock(return_value=[])
+        self.otel_traces_dao.get_category_span_latencies = AsyncMock(return_value=[])
 
-        res = self.tracing_service.get_grouped_span_latencies(
+        res = await self.tracing_service.get_grouped_span_latencies(
             project_uuid=PROJECT_UUID,
             route_names=None,
             _from=None,
@@ -274,11 +272,11 @@ class TracingServiceTest(unittest.TestCase):
         assert isinstance(res, GroupedSpanLatenciesDTO)
         assert res.data == []
 
-    def test_get_grouped_span_latencies_with_others(self):
-        self.otel_traces_dao.get_category_latencies = MagicMock(return_value=[])
-        self.otel_traces_dao.get_category_span_latencies = MagicMock(return_value=[])
+    async def test_get_grouped_span_latencies_with_others(self):
+        self.otel_traces_dao.get_category_latencies = AsyncMock(return_value=[])
+        self.otel_traces_dao.get_category_span_latencies = AsyncMock(return_value=[])
 
-        self.tracing_service.get_grouped_span_latencies(
+        await self.tracing_service.get_grouped_span_latencies(
             project_uuid=PROJECT_UUID,
             route_names=None,
             _from=None,
@@ -293,20 +291,20 @@ class TracingServiceTest(unittest.TestCase):
 
     # --- get_trace_by_id tests ---
 
-    def test_get_trace_by_id_not_found(self):
+    async def test_get_trace_by_id_not_found(self):
         """Test that GatewayNotFoundError is raised when trace not found."""
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(return_value=[])
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(return_value=[])
 
         with pytest.raises(GatewayNotFoundError):
-            in_worker(self.tracing_service.get_trace_by_id)(
+            await self.tracing_service.get_trace_by_id(
                 PROJECT_UUID, 'nonexistent-trace'
             )
 
-    def test_get_trace_by_id_single_span(self):
+    async def test_get_trace_by_id_single_span(self):
         """Test retrieving a trace with a single span."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         request_uuid = '12345678-1234-5678-1234-567812345678'
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -327,9 +325,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-123'
-        )
+        result = await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-123')
 
         assert isinstance(result, TraceDTO)
         assert result.trace_id == 'trace-123'
@@ -337,10 +333,10 @@ class TracingServiceTest(unittest.TestCase):
         assert result.root_span_id == 'span-1'
         assert result.trace_status == TraceStatus.SUCCESS
 
-    def test_get_trace_by_id_includes_tags(self):
+    async def test_get_trace_by_id_includes_tags(self):
         """TraceDTO.tags comes straight from the root span's parsed tags."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -362,16 +358,14 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-tags'
-        )
+        result = await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-tags')
 
         assert result.tags == ['env=prod', 'cost_center=retail']
 
-    def test_get_trace_by_id_includes_request_type(self):
+    async def test_get_trace_by_id_includes_request_type(self):
         """TraceDTO.request_type comes from the root span name."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -392,16 +386,14 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-mcp'
-        )
+        result = await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-mcp')
 
         assert result.request_type == RequestType.MCP
 
-    def test_get_trace_by_id_single_span_no_request_uuid(self):
+    async def test_get_trace_by_id_single_span_no_request_uuid(self):
         """Test retrieving a trace without request_uuid."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -422,7 +414,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
+        result = await self.tracing_service.get_trace_by_id(
             PROJECT_UUID, 'trace-no-uuid'
         )
 
@@ -443,11 +435,11 @@ class TracingServiceTest(unittest.TestCase):
         assert result.tree is not None
         assert result.tree.span_id == 'span-1'
 
-    def test_get_trace_by_id_with_hierarchy(self):
+    async def test_get_trace_by_id_with_hierarchy(self):
         """Test building hierarchical tree from multiple spans."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         request_uuid = '12345678-1234-5678-1234-567812345678'
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -500,7 +492,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
+        result = await self.tracing_service.get_trace_by_id(
             PROJECT_UUID, 'trace-hierarchy'
         )
 
@@ -518,7 +510,7 @@ class TracingServiceTest(unittest.TestCase):
         assert grandchild.span_id == 'span-grandchild'
         assert grandchild.children == []
 
-    def test_tree_nodes_carry_their_category_and_kind(self):
+    async def test_tree_nodes_carry_their_category_and_kind(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         def span(span_id, parent, category='', kind=''):
@@ -541,7 +533,7 @@ class TracingServiceTest(unittest.TestCase):
                 span_kind=kind,
             )
 
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 span('root', '', 'endpoint', 'workflow'),
                 span('auth', 'root', 'auth', 'task'),
@@ -550,10 +542,10 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
         # The DAO mock is shared by the class: start this one clean.
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock()
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock()
 
-        tree = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-123'
+        tree = (
+            await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-123')
         ).tree
 
         assert tree is not None
@@ -569,10 +561,10 @@ class TracingServiceTest(unittest.TestCase):
         self.otel_traces_dao.get_spans_by_trace_id.assert_called_once()
         self.otel_traces_dao.get_span_by_trace_and_span_id.assert_not_called()
 
-    def _tree_of(self, *spans: SpanRecord):
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(return_value=list(spans))
-        return in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-123'
+    async def _tree_of(self, *spans: SpanRecord):
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(return_value=list(spans))
+        return (
+            await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-123')
         ).tree
 
     @staticmethod
@@ -603,10 +595,10 @@ class TracingServiceTest(unittest.TestCase):
             fallback_triggered=fallback_triggered,
         )
 
-    def test_tree_nodes_carry_a_readable_label(self):
+    async def test_tree_nodes_carry_a_readable_label(self):
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'decision_model.workflow'),
             span('auth', 'root', 'auth_api_key.task'),
             span('decide', 'root', 'decide.task'),
@@ -620,10 +612,10 @@ class TracingServiceTest(unittest.TestCase):
         assert children['auth'].span_name == 'auth_api_key.task'
         assert tree.model_dump(by_alias=True)['label'] == 'Decision request'
 
-    def test_a_span_with_an_unknown_name_has_no_label(self):
+    async def test_a_span_with_an_unknown_name_has_no_label(self):
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'chat_completions.workflow'),
             span('new', 'root', 'brand_new_step.task'),
             # The whole name must match, with or without one .workflow / .task
@@ -642,7 +634,7 @@ class TracingServiceTest(unittest.TestCase):
         assert children['other-suffix'].label is None
         assert children['new'].model_dump(by_alias=True)['label'] is None
 
-    def test_span_labels_follow_the_agreed_table(self):
+    async def test_span_labels_follow_the_agreed_table(self):
         # From the AG-1166 starting table, then the Span naming board for the
         # names the ticket does not list.
         expected = {
@@ -708,14 +700,14 @@ class TracingServiceTest(unittest.TestCase):
         }
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'root'),
             *(span(name, 'root', name) for name in expected),
         )
 
         assert {c.span_name: c.label for c in tree.children} == expected
 
-    def test_cache_limit_and_project_limit_spans_are_labelled(self):
+    async def test_cache_limit_and_project_limit_spans_are_labelled(self):
         expected = {
             'lookup_cache.task': 'Check cache',
             'lookup_responses_cache.task': 'Check cache',
@@ -734,24 +726,24 @@ class TracingServiceTest(unittest.TestCase):
         }
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'root'),
             *(span(name, 'root', name) for name in expected),
         )
 
         assert {c.span_name: c.label for c in tree.children} == expected
 
-    def test_a_preprocessing_plugin_span_is_labelled_with_its_key(self):
+    async def test_a_preprocessing_plugin_span_is_labelled_with_its_key(self):
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'root'),
             span('plugin', 'root', 'preprocess.pii_mask.task'),
         )
 
         assert tree.children[0].label == 'Preprocessing plugin: pii_mask'
 
-    def test_provider_call_spans_are_labelled_by_their_provider(self):
+    async def test_provider_call_spans_are_labelled_by_their_provider(self):
         expected = {
             'ChatOpenAI.chat': ('openai', 'OpenAI request'),
             'AzureChatOpenAI.chat': ('azure.ai.openai', 'Azure OpenAI request'),
@@ -765,7 +757,7 @@ class TracingServiceTest(unittest.TestCase):
         }
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'root'),
             *(
                 span(name, 'root', name, gen_ai_provider=provider)
@@ -777,10 +769,10 @@ class TracingServiceTest(unittest.TestCase):
             name: label for name, (_, label) in expected.items()
         }
 
-    def test_tree_nodes_carry_their_status(self):
+    async def test_tree_nodes_carry_their_status(self):
         span = self._named_span
 
-        tree = self._tree_of(
+        tree = await self._tree_of(
             span('root', '', 'decision_model.workflow'),
             span('ok', 'root', 'auth_api_key.task', status_code='Ok'),
             span('unset', 'root', 'check_route_access.task'),
@@ -809,7 +801,7 @@ class TracingServiceTest(unittest.TestCase):
             'status'
         ] == ('warning')
 
-    def test_tree_nodes_carry_their_start_offset_from_the_root(self):
+    async def test_tree_nodes_carry_their_start_offset_from_the_root(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
         def span(span_id, parent, offset_ms, duration_ms):
@@ -831,7 +823,7 @@ class TracingServiceTest(unittest.TestCase):
             )
 
         # Two children running in parallel, one grandchild; listed out of order.
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 span('child-b', 'root', 20.5, 50),
                 span('root', '', 0, 100),
@@ -840,8 +832,8 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        tree = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-123'
+        tree = (
+            await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-123')
         ).tree
 
         assert tree is not None
@@ -855,11 +847,11 @@ class TracingServiceTest(unittest.TestCase):
         assert a.children[0].start_offset_ms == 15
         assert tree.model_dump(by_alias=True)['startOffsetMs'] == 0
 
-    def test_get_trace_by_id_with_errors(self):
+    async def test_get_trace_by_id_with_errors(self):
         """Test error count is calculated correctly — root span error gives ERROR."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         request_uuid = '12345678-1234-5678-1234-567812345678'
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -912,18 +904,16 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-error'
-        )
+        result = await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-error')
 
         assert result.error_count == 2
         assert result.trace_status == TraceStatus.ERROR
 
-    def test_get_trace_by_id_duration_calculation(self):
+    async def test_get_trace_by_id_duration_calculation(self):
         """Test that duration is calculated from max span duration."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         request_uuid = '12345678-1234-5678-1234-567812345678'
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -960,7 +950,7 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
+        result = await self.tracing_service.get_trace_by_id(
             PROJECT_UUID, 'trace-duration'
         )
 
@@ -968,11 +958,11 @@ class TracingServiceTest(unittest.TestCase):
         assert result.duration_ms == 350.0
         assert result.trace_status == TraceStatus.SUCCESS
 
-    def test_get_trace_by_id_warning_child_error(self):
+    async def test_get_trace_by_id_warning_child_error(self):
         """Test WARNING: root span OK but child span has error."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         request_uuid = '12345678-1234-5678-1234-567812345678'
-        self.otel_traces_dao.get_spans_by_trace_id = MagicMock(
+        self.otel_traces_dao.get_spans_by_trace_id = AsyncMock(
             return_value=[
                 SpanRecord(
                     timestamp=base_time,
@@ -1009,16 +999,14 @@ class TracingServiceTest(unittest.TestCase):
             ]
         )
 
-        result = in_worker(self.tracing_service.get_trace_by_id)(
-            PROJECT_UUID, 'trace-warn'
-        )
+        result = await self.tracing_service.get_trace_by_id(PROJECT_UUID, 'trace-warn')
 
         assert result.error_count == 1
         assert result.trace_status == TraceStatus.WARNING
 
     # --- get_traces (list) tests ---
 
-    def test_get_traces_bounds_the_span_lookups_to_the_page_dates(self):
+    async def test_get_traces_bounds_the_span_lookups_to_the_page_dates(self):
         # Two traces whose root spans are three days apart.
         first = dt.datetime(2025, 1, 5, 23, 0, tzinfo=dt.timezone.utc)
         last = dt.datetime(2025, 1, 8, 10, 0, tzinfo=dt.timezone.utc)
@@ -1040,15 +1028,15 @@ class TracingServiceTest(unittest.TestCase):
         mock_page = MagicMock(spec=Page)
         mock_page.items = rows
         mock_page.total = 2
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
-        self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(return_value={})
-        self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(return_value={})
+        self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
             return_value=set()
         )
 
-        in_worker(self.tracing_service.get_traces)(
+        await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=None,
             group_uuids=None,
@@ -1068,7 +1056,7 @@ class TracingServiceTest(unittest.TestCase):
             trace_ids, *window
         )
 
-    def test_get_traces(self):
+    async def test_get_traces(self):
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         trace_id = 'trace-123'
         request_uuid = '12345678-1234-5678-1234-567812345678'
@@ -1089,10 +1077,10 @@ class TracingServiceTest(unittest.TestCase):
         mock_page.items = [mock_row]
         mock_page.total = 1
 
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
-        self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(
             return_value={
                 trace_id: SpanStats(
                     span_count=3,
@@ -1103,11 +1091,11 @@ class TracingServiceTest(unittest.TestCase):
                 )
             }
         )
-        self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
             return_value=set()  # Root span has no error
         )
 
-        res = in_worker(self.tracing_service.get_traces)(
+        res = await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=['my-route'],
             group_uuids=None,
@@ -1143,7 +1131,7 @@ class TracingServiceTest(unittest.TestCase):
             (base_time + dt.timedelta(seconds=1)).timestamp()
         )
 
-    def test_get_traces_includes_tags(self):
+    async def test_get_traces_includes_tags(self):
         """TraceDTO.tags comes straight from the paginated row, no extra DAO call."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         trace_id = 'trace-tags'
@@ -1164,15 +1152,15 @@ class TracingServiceTest(unittest.TestCase):
         mock_page.items = [mock_row]
         mock_page.total = 1
 
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
-        self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(return_value={})
-        self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(return_value={})
+        self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
             return_value=set()
         )
 
-        res = in_worker(self.tracing_service.get_traces)(
+        res = await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=None,
             group_uuids=None,
@@ -1187,7 +1175,7 @@ class TracingServiceTest(unittest.TestCase):
         call_args = self.otel_traces_dao.get_root_traces_paginated.call_args
         assert call_args.kwargs['tags'] == ['env=prod']
 
-    def test_get_traces_includes_request_type(self):
+    async def test_get_traces_includes_request_type(self):
         """TraceDTO.request_type comes from the row; unknown or empty is None."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
@@ -1211,15 +1199,15 @@ class TracingServiceTest(unittest.TestCase):
         ]
         mock_page.total = 2
 
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
-        self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(return_value={})
-        self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(return_value={})
+        self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
             return_value=set()
         )
 
-        res = in_worker(self.tracing_service.get_traces)(
+        res = await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=None,
             group_uuids=None,
@@ -1235,7 +1223,7 @@ class TracingServiceTest(unittest.TestCase):
         call_args = self.otel_traces_dao.get_root_traces_paginated.call_args
         assert call_args.kwargs['request_types'] == [RequestType.EMBEDDINGS]
 
-    def test_get_traces_no_span_data(self):
+    async def test_get_traces_no_span_data(self):
         """Test that get_traces uses defaults when no span stats available."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         trace_id = 'trace-456'
@@ -1256,15 +1244,15 @@ class TracingServiceTest(unittest.TestCase):
         mock_page.items = [mock_row]
         mock_page.total = 1
 
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
-        self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(return_value={})
-        self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+        self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(return_value={})
+        self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
             return_value=set()
         )
 
-        res = in_worker(self.tracing_service.get_traces)(
+        res = await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=None,
             group_uuids=None,
@@ -1283,7 +1271,7 @@ class TracingServiceTest(unittest.TestCase):
         # When no span data, use created_at as fallback for latest_span_ts
         assert item.latest_span_ts == int(base_time.timestamp())
 
-    def test_get_traces_trace_status(self):
+    async def test_get_traces_trace_status(self):
         """SUCCESS: no errors; WARNING: root OK + child errors; ERROR: root error."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
         trace_id = 'trace-1'
@@ -1300,7 +1288,7 @@ class TracingServiceTest(unittest.TestCase):
         mock_page = MagicMock(spec=Page)
         mock_page.items = [mock_row]
         mock_page.total = 1
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
 
@@ -1310,7 +1298,7 @@ class TracingServiceTest(unittest.TestCase):
             (2, 1, {trace_id}, TraceStatus.ERROR),
         ):
             with self.subTest(expected=expected):
-                self.otel_traces_dao.get_spans_stats_by_trace_ids = MagicMock(
+                self.otel_traces_dao.get_spans_stats_by_trace_ids = AsyncMock(
                     return_value={
                         trace_id: SpanStats(
                             span_count=span_count,
@@ -1321,11 +1309,11 @@ class TracingServiceTest(unittest.TestCase):
                         )
                     }
                 )
-                self.otel_traces_dao.get_root_span_error_by_trace_ids = MagicMock(
+                self.otel_traces_dao.get_root_span_error_by_trace_ids = AsyncMock(
                     return_value=root_errors
                 )
 
-                res = in_worker(self.tracing_service.get_traces)(
+                res = await self.tracing_service.get_traces(
                     project_uuid=PROJECT_UUID,
                     route_names=None,
                     group_uuids=None,
@@ -1339,7 +1327,7 @@ class TracingServiceTest(unittest.TestCase):
                 assert item.error_count == error_count
                 assert item.trace_status == expected
 
-    def test_get_traces_with_combined_filters(self):
+    async def test_get_traces_with_combined_filters(self):
         """Test that all filters are passed correctly to DAO when combined."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 
@@ -1347,11 +1335,11 @@ class TracingServiceTest(unittest.TestCase):
         mock_page.items = []
         mock_page.total = 0
 
-        self.otel_traces_dao.get_root_traces_paginated = MagicMock(
+        self.otel_traces_dao.get_root_traces_paginated = AsyncMock(
             return_value=mock_page
         )
 
-        in_worker(self.tracing_service.get_traces)(
+        await self.tracing_service.get_traces(
             project_uuid=PROJECT_UUID,
             route_names=['route-a', 'route-b'],
             group_uuids=[UUID('550e8400-e29b-41d4-a716-446655440001')],
@@ -1377,23 +1365,23 @@ class TracingServiceTest(unittest.TestCase):
 
     # --- get_span_by_id tests ---
 
-    def test_get_span_by_id_not_found(self):
+    async def test_get_span_by_id_not_found(self):
         """Test that GatewayNotFoundError is raised when span not found."""
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock(
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
             return_value=None
         )
 
         with pytest.raises(GatewayNotFoundError) as exc_info:
-            in_worker(self.tracing_service.get_span_by_id)(
+            await self.tracing_service.get_span_by_id(
                 PROJECT_UUID, 'trace-123', 'span-456'
             )
 
         assert "Span 'span-456' not found in trace 'trace-123'" in str(exc_info.value)
 
-    def test_get_span_by_id_success(self):
+    async def test_get_span_by_id_success(self):
         """Test retrieving a span with all fields."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock(
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
             return_value=SpanRecord(
                 timestamp=base_time,
                 trace_id='trace-123',
@@ -1424,7 +1412,7 @@ class TracingServiceTest(unittest.TestCase):
             UUID('550e8400-e29b-41d4-a716-446655440003'): 'test-group'
         }
 
-        result = in_worker(self.tracing_service.get_span_by_id)(
+        result = await self.tracing_service.get_span_by_id(
             PROJECT_UUID, 'trace-123', 'span-456'
         )
 
@@ -1448,10 +1436,10 @@ class TracingServiceTest(unittest.TestCase):
         assert result.error_count == 0
         assert result.error_events == []
 
-    def test_get_span_by_id_with_error_events(self):
+    async def test_get_span_by_id_with_error_events(self):
         """Test that error events are converted from events list."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock(
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
             return_value=SpanRecord(
                 timestamp=base_time,
                 trace_id='trace-123',
@@ -1486,7 +1474,7 @@ class TracingServiceTest(unittest.TestCase):
             )
         )
 
-        result = in_worker(self.tracing_service.get_span_by_id)(
+        result = await self.tracing_service.get_span_by_id(
             PROJECT_UUID, 'trace-123', 'span-456'
         )
 
@@ -1501,10 +1489,10 @@ class TracingServiceTest(unittest.TestCase):
         # Check status_message is passed through
         assert result.status_message == 'Something went wrong'
 
-    def test_get_span_by_id_without_events(self):
+    async def test_get_span_by_id_without_events(self):
         """Test that empty error_events list is returned when no events."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock(
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
             return_value=SpanRecord(
                 timestamp=base_time,
                 trace_id='trace-123',
@@ -1528,7 +1516,7 @@ class TracingServiceTest(unittest.TestCase):
             )
         )
 
-        result = in_worker(self.tracing_service.get_span_by_id)(
+        result = await self.tracing_service.get_span_by_id(
             PROJECT_UUID, 'trace-123', 'span-456'
         )
 
@@ -1539,10 +1527,10 @@ class TracingServiceTest(unittest.TestCase):
         assert result.input_tokens == 0
         assert result.total_tokens == 0
 
-    def test_get_span_by_id_with_empty_uuids(self):
+    async def test_get_span_by_id_with_empty_uuids(self):
         """Test that empty UUIDs are handled correctly and converted to None."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
-        self.otel_traces_dao.get_span_by_trace_and_span_id = MagicMock(
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
             return_value=SpanRecord(
                 timestamp=base_time,
                 trace_id='trace-123',
@@ -1566,7 +1554,7 @@ class TracingServiceTest(unittest.TestCase):
             )
         )
 
-        result = in_worker(self.tracing_service.get_span_by_id)(
+        result = await self.tracing_service.get_span_by_id(
             PROJECT_UUID, 'trace-123', 'span-456'
         )
 

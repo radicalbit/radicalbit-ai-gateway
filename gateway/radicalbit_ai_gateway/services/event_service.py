@@ -7,7 +7,6 @@ from uuid import UUID
 
 from radicalbit_ai_gateway.db.dao.event_dao import EventDAO
 from radicalbit_ai_gateway.db.dao.request_event_dao import RequestEventDAO
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.db.models.event import (
     CostData,
     Counters,
@@ -125,16 +124,14 @@ class EventService:
     def _total_counter_per_metric(tokens_counter: list[TokensCounter]) -> int:
         return sum(i.value for i in tokens_counter)
 
-    def _resolve_last_event_key_names(
+    async def _resolve_last_event_key_names(
         self,
         last_events: list[LastEventGuardrail | LastEventFallback],
     ) -> None:
         if not last_events:
             return
         uuids_to_resolve = list({e.api_key_uuid for e in last_events})
-        names_map = run_from_worker(
-            self.key_service.get_names_by_uuids, uuids_to_resolve
-        )
+        names_map = await self.key_service.get_names_by_uuids(uuids_to_resolve)
         for e in last_events:
             e.api_key_name = names_map.get(
                 e.api_key_uuid,
@@ -175,7 +172,7 @@ class EventService:
             )
         return tokens_counter_dto
 
-    def _get_metrics_of_routes(
+    async def _get_metrics_of_routes(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -189,13 +186,13 @@ class EventService:
         Each kind of metric is read once for all the routes, so the number of
         queries does not grow with the number of routes.
         """
-        counters = self.event_dao.get_counters_of_routes(
+        counters = await self.event_dao.get_counters_of_routes(
             project_uuid, route_names, _from, _to, tags=tags
         )
-        tokens_counter = self.event_dao.get_tokens_by_model_of_routes(
+        tokens_counter = await self.event_dao.get_tokens_by_model_of_routes(
             project_uuid, route_names, _from, _to, tags=tags
         )
-        last_events = self.event_dao.get_last_events_of_routes(
+        last_events = await self.event_dao.get_last_events_of_routes(
             project_uuid,
             [EventType.GUARDRAIL, EventType.FALLBACK],
             route_names,
@@ -203,18 +200,20 @@ class EventService:
             _to,
             tags=tags,
         )
-        routing_model_counters = self.event_dao.get_routing_model_counters_of_routes(
+        routing_model_counters = (
+            await self.event_dao.get_routing_model_counters_of_routes(
+                project_uuid, route_names, _from, _to, tags=tags
+            )
+        )
+        request_stats = await self.request_event_dao.get_request_stats_of_routes(
             project_uuid, route_names, _from, _to, tags=tags
         )
-        request_stats = self.request_event_dao.get_request_stats_of_routes(
-            project_uuid, route_names, _from, _to, tags=tags
-        )
-        error_details = self.request_event_dao.get_error_breakdown_of_routes(
+        error_details = await self.request_event_dao.get_error_breakdown_of_routes(
             project_uuid, route_names, _from, _to, tags=tags
         )
 
         # One name lookup for the last events of every route.
-        self._resolve_last_event_key_names(
+        await self._resolve_last_event_key_names(
             [
                 event
                 for route_events in last_events.values()
@@ -239,7 +238,7 @@ class EventService:
             for route_name in route_names
         }
 
-    def get_total_counter(
+    async def get_total_counter(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -247,26 +246,26 @@ class EventService:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> EventsDTO:
-        tokens_counter = self.event_dao.get_tokens_by_model(
+        tokens_counter = await self.event_dao.get_tokens_by_model(
             project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
         )
-        counters = self.event_dao.get_all_counters(
+        counters = await self.event_dao.get_all_counters(
             project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
         )
-        last_events = self.event_dao.get_last_events(
+        last_events = await self.event_dao.get_last_events(
             project_uuid,
             [EventType.GUARDRAIL, EventType.FALLBACK],
             _from,
             _to,
             tags=tags,
         )
-        routing_model_counters = self.event_dao.get_routing_model_counters(
+        routing_model_counters = await self.event_dao.get_routing_model_counters(
             project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
         )
-        request_stats = self.request_event_dao.get_request_stats_global(
+        request_stats = await self.request_event_dao.get_request_stats_global(
             project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
         )
-        error_details = self.request_event_dao.get_error_breakdown(
+        error_details = await self.request_event_dao.get_error_breakdown(
             project_uuid=project_uuid, route_name=None, _from=_from, _to=_to, tags=tags
         )
 
@@ -277,7 +276,7 @@ class EventService:
 
         # TODO: Implement soft delete for keys in Postgres (deleted_at column)
         # so that deleted keys still have resolvable names, removing the need for this fallback.
-        self._resolve_last_event_key_names(_events_of(last_events))
+        await self._resolve_last_event_key_names(_events_of(last_events))
 
         return EventsDTO.from_dao_global(
             config=config,
@@ -290,7 +289,7 @@ class EventService:
             error_details=error_details,
         )
 
-    def _get_routes_out(
+    async def _get_routes_out(
         self,
         project_uuid: UUID,
         project_name: str,
@@ -301,7 +300,7 @@ class EventService:
         _to: datetime | None,
         tags: list[str] | None,
     ) -> list[GatewayRouteOut]:
-        metrics = self._get_metrics_of_routes(
+        metrics = await self._get_metrics_of_routes(
             project_uuid, config, route_names, _from, _to, tags=tags
         )
         return [
@@ -311,8 +310,8 @@ class EventService:
                     config.routes[route_name], config
                 ),
                 metrics=metrics[route_name],
-                groups=run_from_worker(
-                    self.group_service.get_all_groups_by_route, project_name, route_name
+                groups=await self.group_service.get_all_groups_by_route(
+                    project_name, route_name
                 )
                 if include_groups
                 else None,
@@ -320,7 +319,7 @@ class EventService:
             for route_name in route_names
         ]
 
-    def get_total_counter_per_route(
+    async def get_total_counter_per_route(
         self,
         project_uuid: UUID,
         project_name: str,
@@ -330,7 +329,7 @@ class EventService:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> list[GatewayRouteOut]:
-        return self._get_routes_out(
+        return await self._get_routes_out(
             project_uuid,
             project_name,
             config,
@@ -341,7 +340,7 @@ class EventService:
             tags,
         )
 
-    def get_counter_per_route(
+    async def get_counter_per_route(
         self,
         project_uuid: UUID,
         project_name: str,
@@ -352,7 +351,7 @@ class EventService:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> GatewayRouteOut:
-        [route_out] = self._get_routes_out(
+        [route_out] = await self._get_routes_out(
             project_uuid,
             project_name,
             config,
@@ -364,7 +363,7 @@ class EventService:
         )
         return route_out
 
-    def get_latest_n_per_event_type(
+    async def get_latest_n_per_event_type(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -384,7 +383,7 @@ class EventService:
         limits: list[LimitEventDetailDTO] = []
 
         route_config = config.routes[route_name]
-        events = self.event_dao.get_latest_n_per_event_type(
+        events = await self.event_dao.get_latest_n_per_event_type(
             project_uuid=project_uuid,
             route_name=route_name,
             n=n,
@@ -396,9 +395,7 @@ class EventService:
             return LastNEvents()
 
         unique_key_uuids = list({e.api_key_uuid for e in events})
-        key_names_map = run_from_worker(
-            self.key_service.get_names_by_uuids, unique_key_uuids
-        )
+        key_names_map = await self.key_service.get_names_by_uuids(unique_key_uuids)
 
         # TODO: Implement soft delete for keys/groups in Postgres (deleted_at column)
         # so that deleted keys still have resolvable names, removing the need for this fallback.
@@ -683,7 +680,7 @@ class EventService:
 
         return GatewayRouteConfigOut(**route_dict)
 
-    def get_costs_chart_data(
+    async def get_costs_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -696,7 +693,7 @@ class EventService:
             _from, _to
         )
         granularity = determine_granularity(_from, _to)
-        chart_data_points = self.event_dao.get_costs_chart_data(
+        chart_data_points = await self.event_dao.get_costs_chart_data(
             project_uuid=project_uuid,
             route_names=route_names,
             _from=_from_utc,
@@ -739,9 +736,9 @@ class EventService:
                     uuid_str_to_obj[uid_str] = UUID(uid_str)
             unique_ids = list(uuid_str_to_obj.values())
             names_map = (
-                run_from_worker(self.key_service.get_names_by_uuids, unique_ids)
+                await self.key_service.get_names_by_uuids(unique_ids)
                 if group_by == 'keys'
-                else run_from_worker(self.group_service.get_names_by_uuids, unique_ids)
+                else await self.group_service.get_names_by_uuids(unique_ids)
             )
             entity_label = 'Key' if group_by == 'keys' else 'Group'
             resolved: dict[str, dict[int, float]] = {}
@@ -775,7 +772,7 @@ class EventService:
             total=total,
         )
 
-    def get_costs_chart_data_by_route(
+    async def get_costs_chart_data_by_route(
         self,
         project_uuid: UUID,
         entity_column: Literal['API_KEY_UUID', 'GROUP_UUID', 'MODEL_ID'],
@@ -789,7 +786,7 @@ class EventService:
             _from, _to
         )
         granularity = determine_granularity(_from, _to)
-        chart_data_points = self.event_dao.get_costs_chart_data_by_route(
+        chart_data_points = await self.event_dao.get_costs_chart_data_by_route(
             project_uuid=project_uuid,
             entity_column=entity_column,
             entity_value=entity_value,
@@ -833,7 +830,7 @@ class EventService:
             total=total,
         )
 
-    def get_cost_breakdown(
+    async def get_cost_breakdown(
         self,
         project_uuid: UUID,
         entity_column: Literal['API_KEY_UUID', 'GROUP_UUID', 'MODEL_ID'],
@@ -845,7 +842,7 @@ class EventService:
     ) -> list[ModelCostDTO]:
         _from = datetime.fromtimestamp(timestamp, timezone.utc)
         _to = get_bucket_end_timestamp(_from, granularity)
-        results = self.event_dao.get_cost_breakdown_by_entity(
+        results = await self.event_dao.get_cost_breakdown_by_entity(
             project_uuid=project_uuid,
             entity_column=entity_column,
             entity_value=entity_value,
@@ -859,7 +856,7 @@ class EventService:
             for r in results
         ]
 
-    def get_invocation_chart_data(
+    async def get_invocation_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -872,7 +869,7 @@ class EventService:
         _from_utc, _to_utc, timezone_offset_seconds = prepare_chart_time_range(
             _from, _to
         )
-        chart_data_points = self.event_dao.get_invocation_chart_data(
+        chart_data_points = await self.event_dao.get_invocation_chart_data(
             project_uuid=project_uuid,
             route_names=route_names,
             _from=_from_utc,
@@ -932,7 +929,7 @@ class EventService:
             total=total,
         )
 
-    def get_summary_costs(
+    async def get_summary_costs(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -977,7 +974,7 @@ class EventService:
 
         dao_route_names = None if route_names is None else routes_to_query
 
-        costs_data = self.event_dao.get_summary_costs(
+        costs_data = await self.event_dao.get_summary_costs(
             project_uuid=project_uuid,
             route_names=dao_route_names,
             _from=_from,
@@ -987,7 +984,7 @@ class EventService:
             tags=tags,
         )
         if has_semantic_cache:
-            semantic_cache_costs = self.event_dao.get_semantic_cache_details(
+            semantic_cache_costs = await self.event_dao.get_semantic_cache_details(
                 project_uuid=project_uuid,
                 route_names=dao_route_names,
                 _from=_from,
@@ -998,7 +995,7 @@ class EventService:
         else:
             semantic_cache_costs = None
 
-        detailed_breakdown = self.event_dao.get_detailed_cost_breakdown(
+        detailed_breakdown = await self.event_dao.get_detailed_cost_breakdown(
             project_uuid=project_uuid,
             route_names=dao_route_names,
             _from=_from,
@@ -1018,7 +1015,7 @@ class EventService:
             has_decision_models=has_decision_models,
         )
 
-    def get_token_chart_data(
+    async def get_token_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -1030,7 +1027,7 @@ class EventService:
         _from_utc, _to_utc, timezone_offset_seconds = prepare_chart_time_range(
             _from, _to
         )
-        token_chart_data_points = self.event_dao.get_token_chart_data(
+        token_chart_data_points = await self.event_dao.get_token_chart_data(
             project_uuid=project_uuid,
             route_names=route_names,
             _from=_from_utc,
@@ -1085,7 +1082,7 @@ class EventService:
             data=series_list,
         )
 
-    def get_all_routes_costs(
+    async def get_all_routes_costs(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -1094,7 +1091,7 @@ class EventService:
         _with_saved_tokens: bool = False,
         tags: list[str] | None = None,
     ) -> UsageCostsDTO:
-        route_cost_data_list = self.event_dao.get_all_routes_summary_costs(
+        route_cost_data_list = await self.event_dao.get_all_routes_summary_costs(
             project_uuid=project_uuid,
             _from=_from,
             _to=_to,
@@ -1103,8 +1100,10 @@ class EventService:
         )
         cost_by_route = {data.route_name: data for data in route_cost_data_list}
 
-        detailed_breakdowns = self.event_dao.get_all_routes_detailed_cost_breakdown(
-            project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
+        detailed_breakdowns = (
+            await self.event_dao.get_all_routes_detailed_cost_breakdown(
+                project_uuid=project_uuid, _from=_from, _to=_to, tags=tags
+            )
         )
         breakdown_by_route = {b.route_name: b for b in detailed_breakdowns}
 
@@ -1188,7 +1187,7 @@ class EventService:
 
         return UsageCostsDTO(total=total, routes=route_dtos)
 
-    def get_most_expensive_route(
+    async def get_most_expensive_route(
         self,
         project_uuid: UUID,
         config: GatewayConfig,
@@ -1197,7 +1196,7 @@ class EventService:
         tags: list[str] | None = None,
     ) -> MostExpensiveRouteDTO | None:
         configured_routes = list(config.routes.keys())
-        route = self.event_dao.get_most_expensive_route(
+        route = await self.event_dao.get_most_expensive_route(
             project_uuid=project_uuid,
             configured_routes=configured_routes,
             _from=_from,
@@ -1211,7 +1210,7 @@ class EventService:
             _from, _to
         )
         granularity = determine_granularity(_from, _to)
-        chart_data_points = self.event_dao.get_cost_chart_data(
+        chart_data_points = await self.event_dao.get_cost_chart_data(
             project_uuid=project_uuid,
             route_name=route.route_name,
             _from=_from_utc,

@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from fastapi_pagination import Page, Params
 
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.models.request_dto import RequestDetailDTO, RequestDTO
 from radicalbit_ai_gateway.models.request_event_type import RequestType
 from radicalbit_ai_gateway.services.project_service import ProjectService
@@ -26,7 +25,7 @@ class RequestsRoute:
             status_code=200,
             response_model=Page[RequestDTO],
         )
-        def get_requests(
+        async def get_requests(
             project_uuid: UUID,
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
@@ -40,10 +39,10 @@ class RequestsRoute:
             _limit: Annotated[int, Query(ge=1, le=100)] = 50,
             tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
         ):
-            run_from_worker(project_service.validate_exists, project_uuid)
+            await project_service.validate_exists(project_uuid)
             from_dt = datetime.fromtimestamp(_from, timezone.utc) if _from else None
             to_dt = datetime.fromtimestamp(_to, timezone.utc) if _to else None
-            return requests_service.get_requests(
+            return await requests_service.get_requests(
                 project_uuid=project_uuid,
                 route_names=routes,
                 group_uuids=groups,
@@ -61,9 +60,9 @@ class RequestsRoute:
             status_code=200,
             response_model=RequestDetailDTO,
         )
-        def get_request(project_uuid: UUID, request_uuid: UUID):
-            run_from_worker(project_service.validate_exists, project_uuid)
-            return requests_service.get_request(
+        async def get_request(project_uuid: UUID, request_uuid: UUID):
+            await project_service.validate_exists(project_uuid)
+            return await requests_service.get_request(
                 project_uuid=project_uuid, request_uuid=request_uuid
             )
 

@@ -5,6 +5,7 @@ import time
 import uuid
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 from typing_extensions import override
 
 from tests.common.db_integration_ch import DatabaseIntegrationClickhouse
@@ -34,7 +35,7 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
                 self.execute(stmt)
 
     def execute(self, sql: str, **params):
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             result = session.execute(text(sql), params).fetchall()
             session.commit()
             return result

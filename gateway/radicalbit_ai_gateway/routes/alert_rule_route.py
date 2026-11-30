@@ -45,11 +45,11 @@ class AlertRuleRoute:
             status_code=200,
             response_model=list[AlertHistoryBucketOut],
         )
-        def get_history(
+        async def get_history(
             _from: Annotated[int | None, Query()] = None,
             _to: Annotated[int | None, Query()] = None,
         ):
-            return alert_rule_service.get_history(
+            return await alert_rule_service.get_history(
                 _from=_from_epoch(_from), _to=_from_epoch(_to)
             )
 

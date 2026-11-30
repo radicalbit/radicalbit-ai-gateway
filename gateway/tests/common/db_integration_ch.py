@@ -5,7 +5,8 @@ from typing import TypeVar
 import unittest
 
 from clickhouse_connect import common as clickhouse_common
-from sqlalchemy import text
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
 from testcontainers.community.clickhouse import ClickHouseContainer
 from typing_extensions import override
 
@@ -44,10 +45,17 @@ def _clickhouse() -> ClickHouseContainer:
     return container
 
 
-class DatabaseIntegrationClickhouse(unittest.TestCase):
+class DatabaseIntegrationClickhouse(unittest.IsolatedAsyncioTestCase):
+    """ClickHouse base: tests are ``async def`` and await the DAOs.
+
+    The DAOs read through the async engine of ``db``. Fixtures are written,
+    and tables emptied, through a sync engine of their own, so class setup
+    needs no event loop.
+    """
+
     container: ClickHouseContainer | None = None
-    engine = None
     db: ClickHouseDatabase
+    sync_engine: Engine
     # Subclasses that build the schema themselves (e.g. from the ClickHouse
     # migrations) turn this off.
     create_orm_schema = True
@@ -65,24 +73,29 @@ class DatabaseIntegrationClickhouse(unittest.TestCase):
         )
         cls.db = ClickHouseDatabase(conf=cls.db_conf)
         cls.db.connect()
+        cls.sync_engine = create_engine(
+            cls.db.db_url.set(drivername='clickhousedb'),
+            connect_args={'tz_mode': 'schema'},
+        )
         if cls.create_orm_schema:
-            ClickHouseBaseTable.metadata.create_all(cls.db._engine)
+            ClickHouseBaseTable.metadata.create_all(cls.sync_engine)
 
     @override
-    def setUp(self):
-        pass
+    async def asyncTearDown(self) -> None:
+        # Each test runs on its own event loop. A pooled async connection is
+        # bound to the loop that opened it, so close them all here.
+        await self.db.dispose()
 
     @override
     def tearDown(self) -> None:
+        # Classes that seed once for all their tests override this to keep it.
         self.clean()
 
     @override
     @classmethod
     def tearDownClass(cls):
-        # Close the pooled connections: reset_connection only drops the engine.
-        engine = cls.db._engine
-        assert engine is not None
-        engine.dispose()
+        cls.sync_engine.dispose()
+        cls.db.reset_connection()
         cls.container = None
         del cls.db
 
@@ -91,14 +104,14 @@ class DatabaseIntegrationClickhouse(unittest.TestCase):
         """Insert objects into the database."""
         if not table:
             return
-        with cls.db.begin_session() as session:
+        with Session(cls.sync_engine) as session:
             for obj in table:
                 session.add(obj)
             session.commit()
 
     @classmethod
     def clean(cls):
-        with cls.db.begin_session() as session:
+        with Session(cls.sync_engine) as session:
             session.execute(text(f'TRUNCATE TABLE {Event.__tablename__}'))
             session.execute(text(f'TRUNCATE TABLE {RequestEvent.__tablename__}'))
             session.execute(text(f'TRUNCATE TABLE {OtelTraces.__tablename__}'))

@@ -36,7 +36,7 @@ class FakeAlertDAO(AlertDAO):
         self.calls = []
 
     @override
-    def get_history(self, _from, _to, rule_uuid=None):
+    async def get_history(self, _from, _to, rule_uuid=None):
         self.calls.append((_from, _to, rule_uuid))
         return [
             AlertHistoryBucket(

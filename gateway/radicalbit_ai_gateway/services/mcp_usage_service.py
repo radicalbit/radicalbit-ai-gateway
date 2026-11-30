@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi_pagination import Page, Params
 
 from radicalbit_ai_gateway.db.dao.event_dao import MCP_ENTITY_COLUMNS, EventDAO
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.db.models.event import InvocationChartDataPoint
 from radicalbit_ai_gateway.models.mcp_usage_dto import (
     McpKeyUsageDTO,
@@ -35,7 +34,7 @@ class McpUsageService:
         self.key_service = key_service
         self.group_service = group_service
 
-    def get_mcp_key_usage(
+    async def get_mcp_key_usage(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -44,7 +43,7 @@ class McpUsageService:
         params: Params,
         tags: list[str] | None = None,
     ) -> Page[McpKeyUsageDTO]:
-        page = self.event_dao.get_mcp_key_usage_paginated(
+        page = await self.event_dao.get_mcp_key_usage_paginated(
             project_uuid=project_uuid,
             route_names=route_names,
             _from=_from,
@@ -65,7 +64,7 @@ class McpUsageService:
         ]
         return Page[McpKeyUsageDTO].create(items, params, total=page.total)
 
-    def get_mcp_server_chart_data(
+    async def get_mcp_server_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -83,7 +82,7 @@ class McpUsageService:
             _from, _to
         )
         granularity = determine_granularity(_from, _to)
-        chart_data_points = self.event_dao.get_mcp_server_chart_data(
+        chart_data_points = await self.event_dao.get_mcp_server_chart_data(
             project_uuid=project_uuid,
             route_names=route_names,
             _from=_from_utc,
@@ -93,7 +92,7 @@ class McpUsageService:
             timezone_offset_seconds=timezone_offset_seconds,
             tags=tags,
         )
-        return self._build_chart(
+        return await self._build_chart(
             chart_data_points,
             group_by=group_by,
             granularity=granularity,
@@ -102,7 +101,7 @@ class McpUsageService:
             timezone_offset_seconds=timezone_offset_seconds,
         )
 
-    def get_mcp_server_chart_data_by_entity(
+    async def get_mcp_server_chart_data_by_entity(
         self,
         project_uuid: UUID,
         group_by: Literal['services', 'groups', 'keys'],
@@ -132,7 +131,7 @@ class McpUsageService:
             _from, _to
         )
         granularity = determine_granularity(_from, _to)
-        chart_data_points = self.event_dao.get_mcp_server_chart_data_by_entity(
+        chart_data_points = await self.event_dao.get_mcp_server_chart_data_by_entity(
             project_uuid=project_uuid,
             entity_column=MCP_ENTITY_COLUMNS[group_by],
             entity_value=entity_value,
@@ -144,7 +143,7 @@ class McpUsageService:
             tags=tags,
             series_column='MCP_TARGET' if group_by == 'services' else None,
         )
-        return self._build_chart(
+        return await self._build_chart(
             chart_data_points,
             group_by=group_by,
             granularity=granularity,
@@ -153,7 +152,7 @@ class McpUsageService:
             timezone_offset_seconds=timezone_offset_seconds,
         )
 
-    def _build_chart(
+    async def _build_chart(
         self,
         chart_data_points: list[InvocationChartDataPoint],
         group_by: Literal['services', 'groups', 'keys'],
@@ -193,7 +192,7 @@ class McpUsageService:
                 point.value
             )
 
-        names = self._resolve_names(list(series_data), group_by)
+        names = await self._resolve_names(list(series_data), group_by)
 
         series_list = sorted(
             (
@@ -214,7 +213,7 @@ class McpUsageService:
             total=sum(point.value for point in chart_data_points),
         )
 
-    def _resolve_names(
+    async def _resolve_names(
         self,
         group_by_values: list[str],
         group_by: Literal['services', 'groups', 'keys'],
@@ -236,9 +235,9 @@ class McpUsageService:
                 uuid_str_to_obj[value] = UUID(value)
         unique_ids = list(uuid_str_to_obj.values())
         names_map = (
-            run_from_worker(self.key_service.get_names_by_uuids, unique_ids)
+            await self.key_service.get_names_by_uuids(unique_ids)
             if group_by == 'keys'
-            else run_from_worker(self.group_service.get_names_by_uuids, unique_ids)
+            else await self.group_service.get_names_by_uuids(unique_ids)
         )
         entity_label = 'Key' if group_by == 'keys' else 'Group'
 

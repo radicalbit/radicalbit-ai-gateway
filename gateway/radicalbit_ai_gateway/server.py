@@ -335,6 +335,7 @@ async def lifespan(app: FastAPI):
     await alert_store.close()
     await database.dispose()
     database.reset_connection()
+    await ch_database.dispose()
     ch_database.reset_connection()
     await httpx_aiohttp_client.aclose()
     await close_limit_storage()

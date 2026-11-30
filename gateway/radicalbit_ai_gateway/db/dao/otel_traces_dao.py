@@ -3,7 +3,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi_pagination import Page, Params
-from fastapi_pagination.ext.sqlalchemy import paginate
+from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import ColumnElement, Label, Row, func as F, select
 
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
@@ -189,7 +189,7 @@ class OtelTracesDAO:
     ) -> None:
         add_tags_filter(conditions, F.splitByChar(',', _TAGS), tags=tags)
 
-    def get_span_latencies(
+    async def get_span_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -216,8 +216,8 @@ class OtelTracesDAO:
             .order_by(T.c['SpanName'])
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 SpanLatencies.model_validate(dict(zip(_FIELD_NAMES, row)))
                 for row in res
@@ -257,7 +257,7 @@ class OtelTracesDAO:
             category = _OPERATION_CATEGORY
         return category.label('category')
 
-    def get_category_latencies(
+    async def get_category_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -280,13 +280,13 @@ class OtelTracesDAO:
             .order_by(category)
         )
 
-        with self.db.begin_session() as session:
+        async with self.db.begin_session() as session:
             return [
                 CategoryLatencies.model_validate(dict(zip(field_names, row)))
-                for row in session.execute(stmt).all()
+                for row in (await session.execute(stmt)).all()
             ]
 
-    def get_category_span_latencies(
+    async def get_category_span_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -310,13 +310,13 @@ class OtelTracesDAO:
             .order_by(category, span_name)
         )
 
-        with self.db.begin_session() as session:
+        async with self.db.begin_session() as session:
             return [
                 CategorySpanLatencies.model_validate(dict(zip(field_names, row)))
-                for row in session.execute(stmt).all()
+                for row in (await session.execute(stmt)).all()
             ]
 
-    def get_spans_by_trace_id(
+    async def get_spans_by_trace_id(
         self, project_uuid: UUID, trace_id: str
     ) -> list[SpanRecord]:
         T = self.T
@@ -349,14 +349,14 @@ class OtelTracesDAO:
             .order_by(T.c['Timestamp'].asc())
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 SpanRecord.model_validate(dict(zip(_SPAN_FIELD_NAMES, row)))
                 for row in res
             ]
 
-    def get_span_by_trace_and_span_id(
+    async def get_span_by_trace_and_span_id(
         self, project_uuid: UUID, trace_id: str, span_id: str
     ) -> SpanRecord | None:
         T = self.T
@@ -392,8 +392,8 @@ class OtelTracesDAO:
             )
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             if res is None:
                 return None
             row_data = dict(zip(_SPAN_DETAIL_FIELD_NAMES, res))
@@ -419,7 +419,7 @@ class OtelTracesDAO:
             F.max(T.c['Timestamp']).label('last_span'),
         ]
 
-    def get_spans_stats_by_request_uuids(
+    async def get_spans_stats_by_request_uuids(
         self,
         request_uuids: list[str],
     ) -> dict[str, SpanStats]:
@@ -433,8 +433,8 @@ class OtelTracesDAO:
             .group_by(_REQUEST_UUID)
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return {
                 row[0]: SpanStats(
                     span_count=row[1],
@@ -446,7 +446,7 @@ class OtelTracesDAO:
                 for row in res
             }
 
-    def get_trace_ids_by_request_uuids(
+    async def get_trace_ids_by_request_uuids(
         self,
         project_uuid: UUID,
         request_uuids: list[str],
@@ -481,10 +481,10 @@ class OtelTracesDAO:
             .group_by(_REQUEST_UUID)
         )
 
-        with self.db.begin_session() as session:
-            return {row[0]: row[1] for row in session.execute(stmt).all()}
+        async with self.db.begin_session() as session:
+            return {row[0]: row[1] for row in (await session.execute(stmt)).all()}
 
-    def get_traces_chart_data(
+    async def get_traces_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -578,8 +578,8 @@ class OtelTracesDAO:
             .order_by('bucket')
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return [
                 TracesChartDataPoint.model_validate(dict(zip(FIELD_NAMES, row_tuple)))
                 for row_tuple in res
@@ -600,7 +600,7 @@ class OtelTracesDAO:
             conditions.append(F.toDate(self.T.c['Timestamp'], 'UTC') <= date_to)
         return conditions
 
-    def get_root_span_error_by_trace_ids(
+    async def get_root_span_error_by_trace_ids(
         self,
         trace_ids: list[str],
         date_from: date | None = None,
@@ -626,10 +626,10 @@ class OtelTracesDAO:
             )
         )
 
-        with self.db.begin_session() as session:
-            return {row[0] for row in session.execute(stmt).all()}
+        async with self.db.begin_session() as session:
+            return {row[0] for row in (await session.execute(stmt)).all()}
 
-    def get_latencies(
+    async def get_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -658,13 +658,13 @@ class OtelTracesDAO:
         if conditions:
             stmt = stmt.where(*conditions)
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).first()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).first()
             if res is None:
                 return TraceLatencies()
             return TraceLatencies.model_validate(dict(zip(FIELD_NAMES, res)))
 
-    def get_root_traces_paginated(
+    async def get_root_traces_paginated(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -728,13 +728,13 @@ class OtelTracesDAO:
         if tags_conditions:
             stmt = stmt.where(*tags_conditions)
 
-        with self.db.begin_session() as session:
+        async with self.db.begin_session() as session:
             # unique=False: rows now include the `tags` array column, which
             # isn't hashable, so paginate()'s default row-dedup can't run.
             # Every row is already unique (TraceId is unique per root span).
-            return paginate(session, stmt, params, unique=False)
+            return await apaginate(session, stmt, params, unique=False)
 
-    def get_spans_stats_by_trace_ids(
+    async def get_spans_stats_by_trace_ids(
         self,
         trace_ids: list[str],
         date_from: date | None = None,
@@ -760,8 +760,8 @@ class OtelTracesDAO:
             .group_by(T.c['TraceId'])
         )
 
-        with self.db.begin_session() as session:
-            res = session.execute(stmt).all()
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
             return {
                 row[0]: SpanStats(
                     span_count=row[1],

@@ -113,7 +113,7 @@ class TestUsageRoute(unittest.TestCase):
                 RouteCostDTO(route_name='route-B', summary=cost_data_route_b),
             ],
         )
-        self.event_service.get_all_routes_costs = MagicMock(return_value=expected)
+        self.event_service.get_all_routes_costs = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/usage/costs')
         assert response.status_code == 200
         response_json = response.json()
@@ -131,7 +131,7 @@ class TestUsageRoute(unittest.TestCase):
 
     def test_usage_costs_with_time_range(self):
         expected = UsageCostsDTO(total=0.0, routes=[])
-        self.event_service.get_all_routes_costs = MagicMock(return_value=expected)
+        self.event_service.get_all_routes_costs = AsyncMock(return_value=expected)
         response = self.client.get(
             f'{self.project_path}/usage/costs?_from=1736208000&_to=1736380800'
         )
@@ -144,7 +144,7 @@ class TestUsageRoute(unittest.TestCase):
 
     def test_usage_costs_empty_routes(self):
         expected = UsageCostsDTO(total=0.0, routes=[])
-        self.event_service.get_all_routes_costs = MagicMock(return_value=expected)
+        self.event_service.get_all_routes_costs = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/usage/costs')
         assert response.status_code == 200
         data = response.json()
@@ -168,7 +168,7 @@ class TestUsageRoute(unittest.TestCase):
             total=10.0,
             routes=[RouteCostDTO(route_name='route-A', summary=cost_data)],
         )
-        self.event_service.get_all_routes_costs = MagicMock(return_value=expected)
+        self.event_service.get_all_routes_costs = AsyncMock(return_value=expected)
         response = self.client.get(f'{self.project_path}/usage/costs')
         assert response.status_code == 200
         summary = response.json()['routes'][0]['summary']
@@ -177,7 +177,7 @@ class TestUsageRoute(unittest.TestCase):
 
     def test_usage_costs_with_tags(self):
         expected = UsageCostsDTO(total=0.0, routes=[])
-        self.event_service.get_all_routes_costs = MagicMock(return_value=expected)
+        self.event_service.get_all_routes_costs = AsyncMock(return_value=expected)
         response = self.client.get(
             f'{self.project_path}/usage/costs'
             '?tags=env=prod&tags=env=staging&tags=cost_center=retail'
@@ -223,7 +223,7 @@ class TestUsageRoute(unittest.TestCase):
         )
 
     def test_mcp_key_usage_endpoint(self):
-        self.mcp_usage_service.get_mcp_key_usage = MagicMock(
+        self.mcp_usage_service.get_mcp_key_usage = AsyncMock(
             return_value=self._mcp_key_usage_page()
         )
 
@@ -244,7 +244,7 @@ class TestUsageRoute(unittest.TestCase):
         ]
 
     def test_mcp_key_usage_defaults_to_no_filters(self):
-        self.mcp_usage_service.get_mcp_key_usage = MagicMock(
+        self.mcp_usage_service.get_mcp_key_usage = AsyncMock(
             return_value=self._mcp_key_usage_page()
         )
 
@@ -260,7 +260,7 @@ class TestUsageRoute(unittest.TestCase):
         assert call_kwargs['params'] == Params(page=1, size=50)
 
     def test_mcp_key_usage_passes_every_filter_on(self):
-        self.mcp_usage_service.get_mcp_key_usage = MagicMock(
+        self.mcp_usage_service.get_mcp_key_usage = AsyncMock(
             return_value=self._mcp_key_usage_page(Params(page=2, size=10))
         )
 
@@ -285,7 +285,7 @@ class TestUsageRoute(unittest.TestCase):
         assert call_kwargs['params'] == Params(page=2, size=10)
 
     def test_mcp_key_usage_with_no_traffic_returns_an_empty_page(self):
-        self.mcp_usage_service.get_mcp_key_usage = MagicMock(
+        self.mcp_usage_service.get_mcp_key_usage = AsyncMock(
             return_value=Page.create([], Params(page=1, size=50), total=0)
         )
 

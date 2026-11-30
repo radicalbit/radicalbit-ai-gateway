@@ -8,7 +8,6 @@ from radicalbit_ai_gateway.db.dao.otel_traces_dao import (
     OtelTracesDAO,
     request_type_of_root_span,
 )
-from radicalbit_ai_gateway.db.database import run_from_worker
 from radicalbit_ai_gateway.db.models.trace import SpanRecord
 from radicalbit_ai_gateway.models.request_event_type import RequestType
 from radicalbit_ai_gateway.models.trace_dto import (
@@ -102,7 +101,7 @@ class TracingService:
         self.key_service = key_service
         self.group_service = group_service
 
-    def get_traces_chart_data(
+    async def get_traces_chart_data(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -115,7 +114,7 @@ class TracingService:
             _from, _to
         )
 
-        points = self.otel_traces_dao.get_traces_chart_data(
+        points = await self.otel_traces_dao.get_traces_chart_data(
             project_uuid,
             route_names,
             _from_utc,
@@ -166,7 +165,7 @@ class TracingService:
             total=total,
         )
 
-    def get_latencies(
+    async def get_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -174,14 +173,14 @@ class TracingService:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> LatenciesDTO:
-        result = self.otel_traces_dao.get_latencies(
+        result = await self.otel_traces_dao.get_latencies(
             project_uuid, route_names, _from, _to, tags=tags
         )
         return LatenciesDTO(
             p50=result.p50, p90=result.p90, p95=result.p95, p99=result.p99
         )
 
-    def get_span_latencies(
+    async def get_span_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -189,7 +188,7 @@ class TracingService:
         _to: datetime | None,
         tags: list[str] | None = None,
     ) -> SpanLatenciesDTO:
-        results = self.otel_traces_dao.get_span_latencies(
+        results = await self.otel_traces_dao.get_span_latencies(
             project_uuid, route_names, _from, _to, tags=tags
         )
         return SpanLatenciesDTO(
@@ -205,7 +204,7 @@ class TracingService:
             ]
         )
 
-    def get_grouped_span_latencies(
+    async def get_grouped_span_latencies(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -214,10 +213,10 @@ class TracingService:
         include_others: bool = False,
         tags: list[str] | None = None,
     ) -> GroupedSpanLatenciesDTO:
-        category_results = self.otel_traces_dao.get_category_latencies(
+        category_results = await self.otel_traces_dao.get_category_latencies(
             project_uuid, route_names, _from, _to, include_others, tags=tags
         )
-        span_results = self.otel_traces_dao.get_category_span_latencies(
+        span_results = await self.otel_traces_dao.get_category_span_latencies(
             project_uuid, route_names, _from, _to, include_others, tags=tags
         )
 
@@ -247,8 +246,8 @@ class TracingService:
             ]
         )
 
-    def get_trace_by_id(self, project_uuid: UUID, trace_id: str) -> TraceDTO:
-        spans = self.otel_traces_dao.get_spans_by_trace_id(project_uuid, trace_id)
+    async def get_trace_by_id(self, project_uuid: UUID, trace_id: str) -> TraceDTO:
+        spans = await self.otel_traces_dao.get_spans_by_trace_id(project_uuid, trace_id)
         if not spans:
             raise GatewayNotFoundError(f"Trace '{trace_id}' not found")
 
@@ -321,16 +320,14 @@ class TracingService:
         key_name = None
         group_name = None
         if resolved_key_uuid:
-            key_names = run_from_worker(
-                self.key_service.get_names_by_uuids, [resolved_key_uuid]
-            )
+            key_names = await self.key_service.get_names_by_uuids([resolved_key_uuid])
             key_name = key_names.get(
                 resolved_key_uuid,
                 f'Deleted Key ({str(resolved_key_uuid)[:8]})',
             )
         if resolved_group_uuid:
-            group_names = run_from_worker(
-                self.group_service.get_names_by_uuids, [resolved_group_uuid]
+            group_names = await self.group_service.get_names_by_uuids(
+                [resolved_group_uuid]
             )
             group_name = group_names.get(
                 resolved_group_uuid,
@@ -360,7 +357,7 @@ class TracingService:
             tree=tree,
         )
 
-    def get_traces(
+    async def get_traces(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
@@ -373,7 +370,7 @@ class TracingService:
         request_types: list[RequestType] | None = None,
     ) -> Page[TraceDTO]:
         # Get paginated traces - paginate() handles count query automatically
-        traces_page = self.otel_traces_dao.get_root_traces_paginated(
+        traces_page = await self.otel_traces_dao.get_root_traces_paginated(
             project_uuid,
             route_names,
             group_uuids,
@@ -395,11 +392,13 @@ class TracingService:
         root_dates = [row.created_at.date() for row in traces_page.items]
         date_from = min(root_dates) - timedelta(days=1)
         date_to = max(root_dates) + timedelta(days=1)
-        spans_stats = self.otel_traces_dao.get_spans_stats_by_trace_ids(
+        spans_stats = await self.otel_traces_dao.get_spans_stats_by_trace_ids(
             trace_ids, date_from, date_to
         )
-        root_error_trace_ids = self.otel_traces_dao.get_root_span_error_by_trace_ids(
-            trace_ids, date_from, date_to
+        root_error_trace_ids = (
+            await self.otel_traces_dao.get_root_span_error_by_trace_ids(
+                trace_ids, date_from, date_to
+            )
         )
 
         # TODO: Implement soft delete for keys/groups in Postgres (deleted_at column)
@@ -407,12 +406,10 @@ class TracingService:
         key_uuids = [u for r in traces_page.items if (u := _parse_uuid(r.api_key_uuid))]
         group_uuids = [u for r in traces_page.items if (u := _parse_uuid(r.group_uuid))]
         key_names = (
-            run_from_worker(self.key_service.get_names_by_uuids, key_uuids)
-            if key_uuids
-            else {}
+            await self.key_service.get_names_by_uuids(key_uuids) if key_uuids else {}
         )
         group_names = (
-            run_from_worker(self.group_service.get_names_by_uuids, group_uuids)
+            await self.group_service.get_names_by_uuids(group_uuids)
             if group_uuids
             else {}
         )
@@ -469,10 +466,10 @@ class TracingService:
 
         return Page[TraceDTO].create(items, params, total=traces_page.total)
 
-    def get_span_by_id(
+    async def get_span_by_id(
         self, project_uuid: UUID, trace_id: str, span_id: str
     ) -> SpanDTO:
-        span = self.otel_traces_dao.get_span_by_trace_and_span_id(
+        span = await self.otel_traces_dao.get_span_by_trace_and_span_id(
             project_uuid, trace_id, span_id
         )
         if not span:
@@ -505,17 +502,13 @@ class TracingService:
         resolved_key_name = None
         resolved_group_name = None
         if api_key_uuid:
-            key_names = run_from_worker(
-                self.key_service.get_names_by_uuids, [api_key_uuid]
-            )
+            key_names = await self.key_service.get_names_by_uuids([api_key_uuid])
             resolved_key_name = key_names.get(
                 api_key_uuid,
                 f'Deleted Key ({str(api_key_uuid)[:8]})',
             )
         if group_uuid:
-            group_names = run_from_worker(
-                self.group_service.get_names_by_uuids, [group_uuid]
-            )
+            group_names = await self.group_service.get_names_by_uuids([group_uuid])
             resolved_group_name = group_names.get(
                 group_uuid,
                 f'Deleted Group ({str(group_uuid)[:8]})',

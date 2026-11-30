@@ -786,6 +786,10 @@ wheels = [
 sqlalchemy = [
     { name = "sqlalchemy" },
 ]
+sqlalchemy-async = [
+    { name = "aiohttp" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
 
 [[package]]
 name = "cloudpathlib"
@@ -3176,7 +3180,7 @@ dependencies = [
     { name = "cachetools" },
     { name = "celery" },
     { name = "certifi" },
-    { name = "clickhouse-connect", extra = ["sqlalchemy"] },
+    { name = "clickhouse-connect", extra = ["sqlalchemy", "sqlalchemy-async"] },
     { name = "cron-converter" },
     { name = "deepseek-tokenizer" },
     { name = "en-core-web-lg" },
@@ -3250,7 +3254,7 @@ requires-dist = [
     { name = "cachetools", specifier = ">=8.0.3" },
     { name = "celery", specifier = ">=5.6.2" },
     { name = "certifi", specifier = ">=2026.10.19" },
-    { name = "clickhouse-connect", extras = ["sqlalchemy"], specifier = ">=1.13.0" },
+    { name = "clickhouse-connect", extras = ["sqlalchemy", "sqlalchemy-async"], specifier = ">=1.13.0" },
     { name = "cron-converter", specifier = ">=1.3.1" },
     { name = "deepseek-tokenizer", specifier = ">=0.1.0" },
     { name = "en-core-web-lg", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },

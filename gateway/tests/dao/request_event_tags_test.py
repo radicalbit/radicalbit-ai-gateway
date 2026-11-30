@@ -11,6 +11,7 @@ import datetime as dt
 import uuid
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 from typing_extensions import override
 
 from tests.common import db_mock
@@ -75,7 +76,7 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
             .select_from(RequestEvent)
             .where(self.T.c['PROJECT_UUID'] == str(project), condition)
         )
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             return session.execute(stmt).scalar()
 
     def _raw_distinct_tags(self, project):
@@ -85,7 +86,7 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
             .select_from(RequestEvent)
             .where(self.T.c['PROJECT_UUID'] == str(project))
         )
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             return sorted(row[0] for row in session.execute(stmt).fetchall())
 
     def test_raw_tag_queries(self):
@@ -93,7 +94,7 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
         stmt = (
             select(tags).select_from(RequestEvent).where(func.has(tags, 'app=my-app'))
         )
-        with self.db.begin_session() as session:
+        with Session(self.sync_engine) as session:
             rows = session.execute(stmt).fetchall()
         assert [list(row[0]) for row in rows] == [
             ['app=my-app', 'cost_center=retail', 'env=prod']
@@ -128,9 +129,9 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
             PROJECT_B: ['env=prod', 'team=platform'],
         }
 
-    def test_dao_distinct_tags_and_values(self):
+    async def test_dao_distinct_tags_and_values(self):
         assert {
-            p: self.dao.get_distinct_tags(p)
+            p: await self.dao.get_distinct_tags(p)
             for p in (PROJECT_A, PROJECT_B, PROJECT_EMPTY)
         } == {
             PROJECT_A: ['app=my-app', 'cost_center=retail', 'env=prod', 'env=staging'],
@@ -138,7 +139,7 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
             PROJECT_EMPTY: [],
         }
         assert {
-            (p, key): self.dao.get_distinct_tag_values(p, key)
+            (p, key): await self.dao.get_distinct_tag_values(p, key)
             for p, key in (
                 (PROJECT_A, 'env'),
                 (PROJECT_B, 'env'),
@@ -153,16 +154,18 @@ class RequestEventTagsTest(DatabaseIntegrationClickhouse):
             (PROJECT_C, 'env'): ['production'],
         }
 
-    def test_dao_filters_by_tags_with_or_within_key_and_and_across_keys(self):
+    async def test_dao_filters_by_tags_with_or_within_key_and_and_across_keys(self):
         """The `tags` param reaches the real query through a public DAO method."""
 
-        def total(tags):
-            return self.dao.get_request_stats_global(
-                PROJECT_A, _from=None, _to=None, tags=tags
+        async def total(tags):
+            return (
+                await self.dao.get_request_stats_global(
+                    PROJECT_A, _from=None, _to=None, tags=tags
+                )
             ).total_requests
 
         assert {
-            'or_within_key': total(['env=prod', 'env=staging']),
-            'and_across_keys': total(['env=prod', 'cost_center=retail']),
-            'no_match': total(['env=unknown']),
+            'or_within_key': await total(['env=prod', 'env=staging']),
+            'and_across_keys': await total(['env=prod', 'cost_center=retail']),
+            'no_match': await total(['env=unknown']),
         } == {'or_within_key': 3, 'and_across_keys': 1, 'no_match': 0}
