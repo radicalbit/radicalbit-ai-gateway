@@ -21,7 +21,7 @@ dev = [
     "pytest>=9.0.2",
     "ruff==0.17.6",
     # Type checker: the generated hints are what users' editors rely on (py.typed)
-    "ty==0.0.111",
+    "ty==1.1.0",
 ]
 
 [build-system]

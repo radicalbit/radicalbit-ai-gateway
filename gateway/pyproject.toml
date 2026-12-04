@@ -77,7 +77,7 @@ dev = [
     "pytest-env>=1.2.0",
     "ruff>=0.14.11",
     "testcontainers>=4.14.0",
-    "ty==0.0.111",
+    "ty==1.1.0",
     "types-python-dateutil>=2.9.0.20261122",
 ]
 migrations = [
