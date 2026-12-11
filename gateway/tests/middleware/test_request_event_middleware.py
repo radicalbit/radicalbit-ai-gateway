@@ -4,7 +4,8 @@ The MCP proxy is mounted at the root with a dynamic path, so it cannot be a
 literal in ``TRACKED_PATHS`` — these tests pin the predicate that stands in for
 one against the routes it must not swallow. They also pin the two ways MCP
 differs from the ``/v1/*`` endpoints: a 202 notification is not an event, and a
-JSON-RPC error arrives over HTTP 200 rather than a 4xx.
+JSON-RPC error arrives over HTTP 200 rather than a 4xx. The A2A JSON-RPC
+POST is counted the same way; the other A2A endpoints are not.
 """
 
 from typing import Any
@@ -33,6 +34,7 @@ def _scope(path: str, method: str = 'POST') -> dict[str, Any]:
 
 
 MCP_ROUTE = '/{project_name}/{route_name}/mcp'
+A2A_ROUTE = '/{project_name}/{route_name}/a2a/agents/{alias}'
 
 
 @pytest.mark.parametrize(
@@ -62,7 +64,13 @@ def test_is_mcp_request(path, method, expected):
     assert RequestEventMiddleware.is_mcp_request(_scope(path, method)) is expected
 
 
-def _app(path: str, *, status_code: int = 200, error: str | None = None) -> TestClient:
+def _app(
+    path: str,
+    *,
+    status_code: int = 200,
+    error: str | None = None,
+    method: str = 'POST',
+) -> TestClient:
     """Build a one-route app behind the middleware.
 
     ``error`` populates the request event context the way an exception handler
@@ -80,7 +88,7 @@ def _app(path: str, *, status_code: int = 200, error: str | None = None) -> Test
             status_code=status_code,
         )
 
-    app = Starlette(routes=[Route(path, endpoint, methods=['POST'])])
+    app = Starlette(routes=[Route(path, endpoint, methods=[method])])
     app.add_middleware(RequestEventMiddleware)
     return TestClient(app)
 
@@ -89,6 +97,9 @@ def _app(path: str, *, status_code: int = 200, error: str | None = None) -> Test
     ('route', 'url', 'request_type'),
     [
         pytest.param(MCP_ROUTE, '/proj/my-route/mcp', RequestType.MCP, id='mcp'),
+        pytest.param(
+            A2A_ROUTE, '/proj/my-route/a2a/agents/indexer', RequestType.A2A, id='a2a'
+        ),
         pytest.param(
             '/v1/chat/completions',
             '/v1/chat/completions',
@@ -116,10 +127,22 @@ def test_an_mcp_notification_emits_no_event():
     emit.assert_not_called()
 
 
-def test_an_mcp_jsonrpc_error_over_200_is_a_handled_error():
+@pytest.mark.parametrize(
+    ('route', 'url', 'error'),
+    [
+        pytest.param(MCP_ROUTE, '/proj/my-route/mcp', 'mcp_jsonrpc_error', id='mcp'),
+        pytest.param(
+            A2A_ROUTE,
+            '/proj/my-route/a2a/agents/indexer',
+            'a2a_jsonrpc_error',
+            id='a2a',
+        ),
+    ],
+)
+def test_a_jsonrpc_error_over_200_is_a_handled_error(route, url, error):
     """The status code says success; only the error context says otherwise."""
     with patch(EMIT) as emit:
-        _app(MCP_ROUTE, error='mcp_jsonrpc_error').post('/proj/my-route/mcp')
+        _app(route, error=error).post(url)
 
     payload = emit.call_args.args[0]
     assert payload.http_status_code == 200
@@ -131,6 +154,12 @@ def test_an_mcp_jsonrpc_error_over_200_is_a_handled_error():
     ('route', 'url', 'error'),
     [
         pytest.param(MCP_ROUTE, '/proj/my-route/mcp', None, id='successful-mcp-call'),
+        pytest.param(
+            A2A_ROUTE,
+            '/proj/my-route/a2a/agents/indexer',
+            None,
+            id='successful-a2a-call',
+        ),
         # The MCP downgrade must not widen to the /v1/* endpoints.
         pytest.param(
             '/v1/chat/completions',
@@ -152,6 +181,57 @@ def test_untracked_paths_are_left_alone():
         body = _app('/public/api/v1/keys').post('/public/api/v1/keys').json()
 
     assert body['request_uuid'] is None
+    emit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('path', 'expected'),
+    [
+        pytest.param('/proj/r/a2a/agents', True, id='catalog'),
+        pytest.param('/proj/r/a2a/agents/indexer', True, id='agent'),
+        pytest.param('/proj/r/a2a/tasks', True, id='tasks'),
+        pytest.param('/proj/r/a2a', False, id='3-segments'),
+        pytest.param('/proj/r/mcp', False, id='mcp'),
+        pytest.param('/public/api/v1/a2a', False, id='management-api'),
+    ],
+)
+def test_is_a2a_request(path, expected):
+    assert RequestEventMiddleware.is_a2a_request(_scope(path)) is expected
+
+
+@pytest.mark.parametrize(
+    ('path', 'method', 'expected'),
+    [
+        pytest.param('/proj/r/a2a/agents/indexer', 'POST', True, id='json-rpc'),
+        pytest.param('/proj/r/a2a/agents/indexer', 'GET', False, id='get'),
+        pytest.param('/proj/r/a2a/agents', 'POST', False, id='catalog'),
+        pytest.param('/proj/r/a2a/tasks/x', 'POST', False, id='not-agents'),
+        pytest.param(
+            '/proj/r/a2a/agents/indexer/.well-known/agent-card.json',
+            'POST',
+            False,
+            id='card',
+        ),
+        pytest.param('/proj/r/mcp/agents/indexer', 'POST', False, id='mcp'),
+    ],
+)
+def test_is_a2a_rpc_request(path, method, expected):
+    assert RequestEventMiddleware.is_a2a_rpc_request(_scope(path, method)) is expected
+
+
+@pytest.mark.parametrize(
+    ('route', 'url'),
+    [
+        pytest.param('/{p}/{r}/a2a/agents', '/proj/r/a2a/agents', id='catalog'),
+        pytest.param('/{p}/{r}/a2a/tasks', '/proj/r/a2a/tasks', id='tasks'),
+    ],
+)
+def test_other_a2a_requests_are_stamped_and_emit_no_event(route, url):
+    """Only the JSON-RPC POST is counted: the GETs carry only a request_uuid."""
+    with patch(EMIT) as emit:
+        body = _app(route, method='GET').get(url).json()
+
+    assert uuid.UUID(body['request_uuid']).version == 4
     emit.assert_not_called()
 
 

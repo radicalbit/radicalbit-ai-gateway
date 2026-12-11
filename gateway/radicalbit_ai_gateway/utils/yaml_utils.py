@@ -89,8 +89,8 @@ SECRET_REF_PATTERN = re.compile(r'^!secret\s+\S+$')
 
 SECRET_PLACEHOLDER = '__secret_placeholder__'
 
-# Keys under mcp_servers[].headers / mcp_servers[].env whose values look
-# sensitive and therefore must be !secret references.
+# Keys under mcp_servers[].headers / mcp_servers[].env / a2a_agents[].headers
+# whose values look sensitive and therefore must be !secret references.
 _SENSITIVE_KEY_PATTERN = re.compile(
     r'(?i)(authorization|api[-_]?key|token|secret|password|cookie|credential)'
 )
@@ -115,15 +115,34 @@ def check_no_literal_secrets_in_mcp_servers(
     ``parsed`` must come from :func:`_parse_yaml_with_secrets`, where every
     ``!secret`` value is already replaced by :data:`SECRET_PLACEHOLDER`.
     """
+    return _literal_secrets_in(parsed, yaml_str, 'mcp_servers', ('headers', 'env'))
+
+
+def check_no_literal_secrets_in_a2a_agents(
+    parsed: dict[str, Any], yaml_str: str
+) -> list[str]:
+    """Reject literal values for sensitive-looking keys under
+    ``a2a_agents[].headers``. ``parsed`` as for
+    :func:`check_no_literal_secrets_in_mcp_servers`.
+    """
+    return _literal_secrets_in(parsed, yaml_str, 'a2a_agents', ('headers',))
+
+
+def _literal_secrets_in(
+    parsed: dict[str, Any],
+    yaml_str: str,
+    section: str,
+    block_names: tuple[str, ...],
+) -> list[str]:
     violations: list[str] = []
-    servers = parsed.get('mcp_servers') or []
-    if not isinstance(servers, list):
+    entries = parsed.get(section) or []
+    if not isinstance(entries, list):
         return violations
-    for entry in servers:
+    for entry in entries:
         if not isinstance(entry, dict):
             continue
         alias = entry.get('alias', '<unknown>')
-        for block_name in ('headers', 'env'):
+        for block_name in block_names:
             block = entry.get(block_name) or {}
             if not isinstance(block, dict):
                 continue
@@ -137,7 +156,7 @@ def check_no_literal_secrets_in_mcp_servers(
                 line = _find_key_line(yaml_str, key)
                 loc = f' (line {line})' if line else ''
                 violations.append(
-                    f'mcp_servers[{alias}].{block_name}.{key}{loc}: '
+                    f'{section}[{alias}].{block_name}.{key}{loc}: '
                     'literal value for a sensitive key; use a !secret reference'
                 )
     return violations
@@ -227,6 +246,7 @@ def validate_gateway_config(yaml_str: str, *, check_secrets: bool) -> str:
         violations = check_no_literal_secrets(yaml_str)
         if isinstance(parsed, dict):
             violations += check_no_literal_secrets_in_mcp_servers(parsed, yaml_str)
+            violations += check_no_literal_secrets_in_a2a_agents(parsed, yaml_str)
         if violations:
             raise ProjectConfigValidationError(
                 f'Config contains literal secrets: {violations}. Use !secret references instead.',

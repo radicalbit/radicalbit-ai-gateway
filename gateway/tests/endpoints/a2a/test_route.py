@@ -1,0 +1,1156 @@
+"""The A2A endpoints against a fake upstream agent served in-process."""
+
+import asyncio
+from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC, datetime
+import json
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+import httpx
+import pytest
+from starlette.types import Message
+from typing_extensions import override
+
+from tests.common.gateway_harness import build_routes
+
+from radicalbit_ai_gateway.a2a_proxy.sse import SseDataParser
+from radicalbit_ai_gateway.db.dao.a2a_task_dao import A2aTaskDAO
+from radicalbit_ai_gateway.db.dao.project_budget_limit_dao import ProjectBudgetLimitDAO
+from radicalbit_ai_gateway.db.tables.a2a_task_table import A2aTask
+from radicalbit_ai_gateway.endpoints.a2a.route import A2aRoute
+from radicalbit_ai_gateway.endpoints.common.admission import Admission
+from radicalbit_ai_gateway.middleware.exception_handlers import add_exception_handler
+from radicalbit_ai_gateway.middleware.request_event_middleware import (
+    RequestEventMiddleware,
+)
+from radicalbit_ai_gateway.models.a2a_task import A2aTaskOwner, A2aTaskUpdate
+from radicalbit_ai_gateway.models.auth_dto import KeyDetails
+from radicalbit_ai_gateway.models.event_payload import RequestEventPayload
+from radicalbit_ai_gateway.models.event_type import EventType
+from radicalbit_ai_gateway.models.gateway_config import GatewayConfig
+from radicalbit_ai_gateway.models.project_entry import ProjectEntry
+from radicalbit_ai_gateway.models.request_event_type import RequestStatus, RequestType
+from radicalbit_ai_gateway.services.a2a_catalog_service import A2aCatalogService
+from radicalbit_ai_gateway.services.a2a_service import A2aService
+from radicalbit_ai_gateway.services.group_service import GroupService
+from radicalbit_ai_gateway.utils.exceptions import (
+    A2aError,
+    ApiKeyError,
+    InvalidApiKey,
+    a2a_exception_handler,
+    api_key_exception_handler,
+)
+
+PROJECT_UUID = uuid.uuid4()
+
+
+def _key(name: str) -> KeyDetails:
+    return KeyDetails(
+        api_key_uuid=str(uuid.uuid4()),
+        api_key_name=name,
+        group_uuid=str(uuid.uuid4()),
+        group_name='team',
+        hashed_api_key='hashed',
+    )
+
+
+KEYS = {'key-workflow': _key('workflow'), 'key-intruder': _key('intruder')}
+WORKFLOW = {'Authorization': 'Bearer key-workflow', 'A2A-Version': '1.0'}
+INTRUDER = {'Authorization': 'Bearer key-intruder', 'A2A-Version': '1.0'}
+BASE = '/proj/agents/a2a'
+
+CONFIG = {
+    'chat_models': [
+        {'model_id': 'm1', 'model': 'openai/gpt-4o', 'credentials': {'api_key': 'k'}}
+    ],
+    # The routes cache in memory: the tests build no Redis client.
+    'cache': {'redis_host': 'localhost', 'redis_port': 6379},
+    'a2a_agents': [
+        {
+            'alias': 'indexer',
+            'url': 'http://indexer.test',
+            'headers': {'X-Agent-Key': 'agent-secret'},
+        },
+        {'alias': 'pdf-generator', 'url': 'http://pdf.test'},
+        {'alias': 'ghost', 'url': 'http://down.test'},
+    ],
+    'routes': {
+        'agents': {'a2a_agents': ['indexer', 'pdf-generator', 'ghost']},
+        'other': {'chat_models': ['m1'], 'a2a_agents': ['pdf-generator']},
+        'bare': {'chat_models': ['m1']},
+    },
+}
+
+SKILLS = {
+    'indexer.test': {
+        'id': 'build-index',
+        'name': 'Build index',
+        'description': 'Index contracts',
+        'tags': ['index', 'contracts'],
+    },
+    'pdf.test': {
+        'id': 'render-pdf',
+        'name': 'Render PDF',
+        'description': 'Render a report',
+        'tags': ['pdf', 'report'],
+    },
+}
+
+
+class InMemoryA2aTaskDAO(A2aTaskDAO):
+    """A2aTaskDAO on a dict: the same semantics, no Postgres."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[uuid.UUID, str, str, str], A2aTask] = {}
+        self.fail_upserts = False
+
+    @override
+    async def get(
+        self, project_uuid: uuid.UUID, route_name: str, agent_alias: str, task_id: str
+    ) -> A2aTask | None:
+        return self.rows.get((project_uuid, route_name, agent_alias, task_id))
+
+    @override
+    async def upsert(
+        self,
+        project_uuid: uuid.UUID,
+        route_name: str,
+        agent_alias: str,
+        update: A2aTaskUpdate,
+        owner: A2aTaskOwner,
+        hops: int,
+    ) -> None:
+        if self.fail_upserts:
+            raise RuntimeError('store down')
+        now = datetime.now(tz=UTC)
+        key = (project_uuid, route_name, agent_alias, update.task_id)
+        row = self.rows.get(key)
+        if row is None:
+            self.rows[key] = A2aTask(
+                project_uuid=project_uuid,
+                route_name=route_name,
+                agent_alias=agent_alias,
+                task_id=update.task_id,
+                context_id=update.context_id,
+                state=update.state,
+                owner_key_uuid=owner.key_uuid,
+                owner_group_uuid=owner.group_uuid,
+                hops=hops,
+                created_at=now,
+                updated_at=now,
+            )
+            return
+        row.context_id = update.context_id or row.context_id
+        row.state = update.state or row.state
+        row.updated_at = now
+
+    @override
+    async def list_by_owner(
+        self,
+        project_uuid: uuid.UUID,
+        route_name: str,
+        owner_key_uuid: uuid.UUID,
+        agent_alias: str | None = None,
+    ) -> list[A2aTask]:
+        return [
+            row
+            for row in self.rows.values()
+            if row.project_uuid == project_uuid
+            and row.route_name == route_name
+            and row.owner_key_uuid == owner_key_uuid
+            and agent_alias in (None, row.agent_alias)
+        ]
+
+
+class FakeAgent:
+    """One ASGI app serving every fake agent; the Host header says which one."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str | None, str, dict[str, str]]] = []
+        self.tasks: dict[str, dict[str, Any]] = {}
+        self.app = FastAPI()
+        self.app.get('/.well-known/agent-card.json')(self.card)
+        self.app.post('/')(self.rpc)
+
+    async def card(self, request: Request) -> dict[str, Any]:
+        host = request.url.hostname or ''
+        return {
+            'name': host,
+            'version': '1.0.0',
+            'supportedInterfaces': [
+                {
+                    'url': f'http://{host}/',
+                    'protocolBinding': 'JSONRPC',
+                    'protocolVersion': '1.0',
+                },
+                {
+                    'url': f'{host}:50051',
+                    'protocolBinding': 'GRPC',
+                    'protocolVersion': '1.0',
+                },
+            ],
+            'capabilities': {'streaming': True},
+            'securitySchemes': {
+                'upstream': {
+                    'apiKeySecurityScheme': {'name': 'X-Key', 'location': 'header'}
+                }
+            },
+            'securityRequirements': [{'schemes': {'upstream': {}}}],
+            'signatures': [{'protected': 'x', 'signature': 'y'}],
+            'skills': [SKILLS[host]],
+        }
+
+    def _task(self, task_id: str, context_id: str, state: str) -> dict[str, Any]:
+        task = {'id': task_id, 'contextId': context_id, 'status': {'state': state}}
+        self.tasks[task_id] = task
+        return task
+
+    async def rpc(self, request: Request) -> Any:
+        body = await request.json()
+        method, params, rid = body['method'], body.get('params', {}), body.get('id')
+        self.calls.append((request.url.hostname, method, dict(request.headers)))
+
+        def ok(result: Any) -> JSONResponse:
+            return JSONResponse({'jsonrpc': '2.0', 'id': rid, 'result': result})
+
+        def not_found() -> JSONResponse:
+            error = {'code': -32001, 'message': 'Task not found'}
+            return JSONResponse({'jsonrpc': '2.0', 'id': rid, 'error': error})
+
+        if method == 'SendMessage':
+            task_id = params['message'].get('taskId')
+            if task_id:
+                if task_id not in self.tasks:
+                    return not_found()
+                self.tasks[task_id]['status'] = {'state': 'TASK_STATE_COMPLETED'}
+                return ok({'task': self.tasks[task_id]})
+            task = self._task(
+                str(uuid.uuid4()), str(uuid.uuid4()), 'TASK_STATE_WORKING'
+            )
+            return ok({'task': task})
+        if method == 'GetTask':
+            task = self.tasks.get(params['id'])
+            return ok(task) if task else not_found()
+        if method == 'ListTasks':
+            tasks = list(self.tasks.values())
+            return ok({'tasks': tasks, 'pageSize': 50, 'totalSize': len(tasks)})
+        if method == 'SendStreamingMessage':
+            return StreamingResponse(self._stream(rid), media_type='text/event-stream')
+        error = {'code': -32601, 'message': 'Method not found'}
+        return JSONResponse({'jsonrpc': '2.0', 'id': rid, 'error': error})
+
+    async def _stream(self, rid: Any) -> AsyncIterator[bytes]:
+        task_id, ctx = str(uuid.uuid4()), str(uuid.uuid4())
+        self._task(task_id, ctx, 'TASK_STATE_SUBMITTED')
+        events = [
+            {
+                'task': {
+                    'id': task_id,
+                    'contextId': ctx,
+                    'status': {'state': 'TASK_STATE_SUBMITTED'},
+                }
+            },
+            _status_update(task_id, ctx, 'TASK_STATE_WORKING'),
+            {
+                'artifactUpdate': {
+                    'taskId': task_id,
+                    'contextId': ctx,
+                    'artifact': {'artifactId': 'a', 'parts': []},
+                }
+            },
+            _status_update(task_id, ctx, 'TASK_STATE_INPUT_REQUIRED'),
+        ]
+        wire = b''.join(_sse_frame(rid, event, '\r\n') for event in events)
+        # Odd-sized chunks, so events straddle chunk boundaries.
+        for i in range(0, len(wire), 37):
+            yield wire[i : i + 37]
+            await asyncio.sleep(0)
+
+
+def _status_update(task_id: str, context_id: str, state: str) -> dict[str, Any]:
+    return {
+        'statusUpdate': {
+            'taskId': task_id,
+            'contextId': context_id,
+            'status': {'state': state},
+        }
+    }
+
+
+def _sse_frame(rid: Any, result: dict[str, Any], newline: str = '\n') -> bytes:
+    data = json.dumps({'jsonrpc': '2.0', 'id': rid, 'result': result})
+    return f'data: {data}{newline}{newline}'.encode()
+
+
+class Router(httpx.AsyncBaseTransport):
+    """Routes to the fake agent; ``down.test`` refuses connections."""
+
+    def __init__(self, fake: FakeAgent) -> None:
+        self._asgi = httpx.ASGITransport(app=fake.app)
+
+    @override
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == 'down.test':
+            raise httpx.ConnectError('connection refused', request=request)
+        return await self._asgi.handle_async_request(request)
+
+
+class _StampRequestUuid:
+    """Pure-ASGI stand-in for RequestEventMiddleware's request_uuid stamping."""
+
+    def __init__(self, app, value: str):
+        self.app = app
+        self.value = value
+
+    async def __call__(self, scope, receive, send):
+        scope.setdefault('state', {})['request_uuid'] = self.value
+        await self.app(scope, receive, send)
+
+
+async def _validate_token(token: str) -> KeyDetails:
+    if token not in KEYS:
+        raise InvalidApiKey('Invalid API key')
+    return KEYS[token]
+
+
+def _make_app(
+    transport: httpx.AsyncBaseTransport,
+    dao: InMemoryA2aTaskDAO,
+    *,
+    key_bound: bool = True,
+    config: dict[str, Any] | None = None,
+    request_events: bool = False,
+) -> tuple[FastAPI, MagicMock]:
+    app = FastAPI()
+    group_service = MagicMock(spec_set=GroupService)
+    group_service.check_key_uuid_for_route.return_value = key_bound
+    budget_dao = MagicMock(spec_set=ProjectBudgetLimitDAO)
+    budget_dao.get_by_project_uuid.return_value = []
+
+    def factory() -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=transport)
+
+    app.include_router(
+        A2aRoute.get_a2a_router(
+            A2aService(dao, http_client_factory=factory),
+            A2aCatalogService(http_client_factory=factory),
+            Admission(group_service, budget_dao),
+        )
+    )
+    add_exception_handler(app, A2aError, a2a_exception_handler)
+    add_exception_handler(app, ApiKeyError, api_key_exception_handler)
+    gateway_config = GatewayConfig.model_validate(config or CONFIG)
+    app.state.project_configs = {
+        'proj': ProjectEntry(uuid=PROJECT_UUID, config=gateway_config)
+    }
+    app.state.routes = build_routes(gateway_config, project_uuid=str(PROJECT_UUID))
+    app.state.token_validator = SimpleNamespace(
+        validate_token=AsyncMock(side_effect=_validate_token)
+    )
+    if request_events:
+        app.add_middleware(RequestEventMiddleware)
+    else:
+        app.add_middleware(_StampRequestUuid, value=str(uuid.uuid4()))
+    return app, group_service
+
+
+class Gateway:
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        key_bound: bool = True,
+        config: dict[str, Any] | None = None,
+        request_events: bool = False,
+    ) -> None:
+        self.fake = FakeAgent()
+        self.dao = InMemoryA2aTaskDAO()
+        self.app, self.group_service = _make_app(
+            transport or Router(self.fake),
+            self.dao,
+            key_bound=key_bound,
+            config=config,
+            request_events=request_events,
+        )
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url='http://gw.test'
+        )
+
+    async def rpc(
+        self,
+        method: str,
+        params: dict[str, Any],
+        headers: dict[str, str] = WORKFLOW,
+        rid: Any = 1,
+        agent: str = 'indexer',
+    ) -> httpx.Response:
+        return await self.client.post(
+            f'{BASE}/agents/{agent}', json=_rpc(method, params, rid), headers=headers
+        )
+
+    async def create_task(self, agent: str = 'indexer') -> str:
+        res = await self.rpc('SendMessage', _send_params(), agent=agent)
+        task_id = res.json()['result']['task']['id']
+        assert isinstance(task_id, str)
+        return task_id
+
+    async def tasks(self, headers: dict[str, str] = WORKFLOW) -> list[dict[str, Any]]:
+        res = await self.client.get(f'{BASE}/tasks', headers=headers)
+        assert res.status_code == 200
+        return res.json()['tasks']
+
+
+@pytest.fixture
+async def gw() -> AsyncIterator[Gateway]:
+    gateway = Gateway()
+    async with gateway.client:
+        yield gateway
+
+
+def _rpc(method: str, params: dict[str, Any], rid: Any = 1) -> dict[str, Any]:
+    return {'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params}
+
+
+def _send_params(task_id: str | None = None) -> dict[str, Any]:
+    message: dict[str, Any] = {
+        'messageId': str(uuid.uuid4()),
+        'role': 'ROLE_USER',
+        'parts': [{'text': 'hi'}],
+    }
+    if task_id:
+        message['taskId'] = task_id
+    return {'message': message}
+
+
+def _error(rid: Any, code: int, message: str) -> dict[str, Any]:
+    return {'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}}
+
+
+# ---------------------------------------------------------------------------
+# Catalog and cards
+# ---------------------------------------------------------------------------
+
+
+async def test_catalog_lists_the_routes_agents_with_cards_pointing_at_the_gateway(
+    gw: Gateway,
+):
+    res = await gw.client.get(
+        f'{BASE}/agents', params={'tag': 'index'}, headers=WORKFLOW
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert [a['name'] for a in body['agents']] == ['indexer']
+    assert body['unreachable'] == ['ghost']  # a down agent is reported, not a 500
+    entry = body['agents'][0]
+    assert entry['card_url'] == (
+        'http://gw.test/proj/agents/a2a/agents/indexer/.well-known/agent-card.json'
+    )
+    assert entry['card']['supportedInterfaces'] == [
+        {
+            'url': 'http://gw.test/proj/agents/a2a/agents/indexer',
+            'protocolBinding': 'JSONRPC',
+            'protocolVersion': '1.0',
+        }
+    ]
+
+    res = await gw.client.get(
+        f'{BASE}/agents', params={'skill': 'RENDER'}, headers=WORKFLOW
+    )
+    assert [a['name'] for a in res.json()['agents']] == ['pdf-generator']
+
+
+async def test_card_is_public_and_rewritten(gw: Gateway):
+    res = await gw.client.get(f'{BASE}/agents/indexer/.well-known/agent-card.json')
+    assert res.status_code == 200
+    card = res.json()
+    assert card['supportedInterfaces'][0]['url'] == (
+        'http://gw.test/proj/agents/a2a/agents/indexer'
+    )
+    assert list(card['securitySchemes']) == ['gateway']
+    assert 'signatures' not in card
+
+
+@pytest.mark.parametrize(
+    'path',
+    [
+        '/proj/agents/a2a/agents/nope/.well-known/agent-card.json',
+        # Configured, but on another route.
+        '/proj/other/a2a/agents/indexer/.well-known/agent-card.json',
+        '/proj/bare/a2a/agents/indexer/.well-known/agent-card.json',
+        '/proj/nope/a2a/agents/indexer/.well-known/agent-card.json',
+        '/nope/agents/a2a/agents/indexer/.well-known/agent-card.json',
+    ],
+)
+async def test_card_of_an_agent_not_on_the_route_is_404(gw: Gateway, path: str):
+    res = await gw.client.get(path)
+    assert res.status_code == 404
+    assert gw.fake.calls == []
+
+
+async def test_card_of_an_unreachable_agent_is_502(gw: Gateway):
+    res = await gw.client.get(f'{BASE}/agents/ghost/.well-known/agent-card.json')
+    assert res.status_code == 502
+
+
+# ---------------------------------------------------------------------------
+# Admission
+# ---------------------------------------------------------------------------
+
+
+async def test_unauthenticated_is_refused(gw: Gateway):
+    assert (await gw.client.get(f'{BASE}/agents')).status_code == 401
+    bad_key = {'Authorization': 'Bearer nope'}
+    assert (await gw.client.get(f'{BASE}/tasks', headers=bad_key)).status_code == 401
+
+    res = await gw.client.post(
+        f'{BASE}/agents/indexer', json=_rpc('GetTask', {'id': 'x'}, rid='abc')
+    )
+    assert res.status_code == 200
+    assert res.json() == _error('abc', -32600, 'Missing API key')
+    assert gw.fake.calls == []
+
+
+async def test_a_key_not_bound_to_the_route_is_refused():
+    gateway = Gateway(key_bound=False)
+    async with gateway.client:
+        res = await gateway.client.get(f'{BASE}/agents', headers=WORKFLOW)
+        assert res.status_code == 403
+
+        res = await gateway.rpc('SendMessage', _send_params(), rid=5)
+        assert res.status_code == 200
+        assert res.json() == _error(
+            5, -32600, 'API Key not associated with route agents'
+        )
+    assert gateway.fake.calls == []
+    gateway.group_service.check_key_uuid_for_route.assert_called_with(
+        'proj/agents', uuid.UUID(KEYS['key-workflow'].api_key_uuid)
+    )
+
+
+@pytest.mark.parametrize(
+    ('path', 'message'),
+    [
+        ('/proj/nope/a2a/agents/indexer', "Unknown project or route: 'proj/nope'"),
+        ('/proj/agents/a2a/agents/nope', "Unknown agent 'nope' on 'proj/agents'"),
+        ('/proj/bare/a2a/agents/indexer', "No A2A agents on 'proj/bare'"),
+    ],
+)
+async def test_unknown_route_or_agent_is_a_jsonrpc_error(
+    gw: Gateway, path: str, message: str
+):
+    res = await gw.client.post(
+        path, json=_rpc('SendMessage', _send_params(), rid=2), headers=WORKFLOW
+    )
+    assert res.status_code == 200
+    assert res.json() == _error(2, -32600, message)
+    assert gw.fake.calls == []
+
+
+# ---------------------------------------------------------------------------
+# Proxy
+# ---------------------------------------------------------------------------
+
+
+async def test_send_message_creates_a_task_owned_by_the_key(gw: Gateway):
+    task_id = await gw.create_task()
+
+    _, _, upstream_headers = gw.fake.calls[-1]
+    assert 'authorization' not in upstream_headers
+    assert upstream_headers['a2a-version'] == '1.0'
+    assert upstream_headers['x-rb-a2a-hops'] == '1'
+    assert upstream_headers['x-agent-key'] == 'agent-secret'
+
+    [task] = await gw.tasks()
+    assert (task['id'], task['agent'], task['state'], task['hops']) == (
+        task_id,
+        'indexer',
+        'TASK_STATE_WORKING',
+        1,
+    )
+    assert task['context_id'] == gw.fake.tasks[task_id]['contextId']
+    [row] = gw.dao.rows.values()
+    assert row.owner_key_uuid == uuid.UUID(KEYS['key-workflow'].api_key_uuid)
+    assert row.owner_group_uuid == uuid.UUID(KEYS['key-workflow'].group_uuid)
+    assert await gw.tasks(INTRUDER) == []
+
+    # A continuation by the owner goes through and updates the state.
+    res = await gw.rpc('SendMessage', _send_params(task_id))
+    assert res.json()['result']['task']['status']['state'] == 'TASK_STATE_COMPLETED'
+    [task] = await gw.tasks()
+    assert task['state'] == 'TASK_STATE_COMPLETED'
+
+
+@pytest.mark.parametrize(
+    ('method', 'params'),
+    [
+        ('GetTask', lambda t: {'id': t}),
+        ('CancelTask', lambda t: {'id': t}),
+        ('SubscribeToTask', lambda t: {'id': t}),
+        ('SendMessage', _send_params),
+        ('SendStreamingMessage', _send_params),
+        ('GetTaskPushNotificationConfig', lambda t: {'taskId': t, 'id': 'cfg'}),
+    ],
+)
+async def test_another_keys_task_is_not_found_and_never_reaches_the_agent(
+    gw: Gateway, method: str, params: Callable[[str], dict[str, Any]]
+):
+    task_id = await gw.create_task()
+    calls_before = len(gw.fake.calls)
+
+    res = await gw.rpc(method, params(task_id), INTRUDER, rid=7)
+    assert res.json() == _error(7, -32001, 'Task not found')
+    # The owner's task on another agent is not found either: tasks are per agent.
+    res = await gw.rpc(method, params(task_id), agent='pdf-generator')
+    assert res.json()['error']['code'] == -32001
+    assert len(gw.fake.calls) == calls_before
+
+
+async def test_list_tasks_is_filtered_to_the_callers_tasks(gw: Gateway):
+    mine = await gw.create_task()
+    await gw.rpc('SendMessage', _send_params(), INTRUDER)
+    assert len(gw.fake.tasks) == 2
+
+    for _ in range(2):  # listing does not make the caller the owner
+        result = (await gw.rpc('ListTasks', {})).json()['result']
+        assert [t['id'] for t in result['tasks']] == [mine]
+        assert result['totalSize'] == 1  # not the agent's count
+
+
+async def test_hop_header_is_incremented_and_the_limit_enforced(gw: Gateway):
+    await gw.rpc('SendMessage', _send_params(), {**WORKFLOW, 'X-RB-A2A-Hops': '2'})
+    assert gw.fake.calls[-1][2]['x-rb-a2a-hops'] == '3'
+    calls_before = len(gw.fake.calls)
+
+    hops = {**WORKFLOW, 'X-RB-A2A-Hops': '3'}
+    res = await gw.rpc('SendMessage', _send_params(), hops, rid=9)
+    assert res.json() == _error(9, -32099, 'A2A hop limit exceeded (max_hops=3)')
+
+    res = await gw.rpc(
+        'SendMessage', _send_params(), {**WORKFLOW, 'X-RB-A2A-Hops': 'x'}
+    )
+    assert res.json()['error']['code'] == -32600
+
+    # A negative count would let a client reset the chain and bypass the limit.
+    res = await gw.rpc(
+        'SendMessage', _send_params(), {**WORKFLOW, 'X-RB-A2A-Hops': '-100'}
+    )
+    assert res.json()['error']['code'] == -32600
+    assert len(gw.fake.calls) == calls_before
+
+
+async def test_the_routes_hop_limit_applies():
+    config = json.loads(json.dumps(CONFIG))
+    config['routes']['agents']['a2a_max_hops'] = 1
+    gateway = Gateway(config=config)
+    async with gateway.client:
+        res = await gateway.rpc(
+            'SendMessage', _send_params(), {**WORKFLOW, 'X-RB-A2A-Hops': '1'}
+        )
+    assert res.json()['error']['message'] == 'A2A hop limit exceeded (max_hops=1)'
+    assert gateway.fake.calls == []
+
+
+async def test_malformed_requests_are_jsonrpc_errors(gw: Gateway):
+    res = await gw.client.post(
+        f'{BASE}/agents/indexer',
+        content=b'{not json',
+        headers={**WORKFLOW, 'Content-Type': 'application/json'},
+    )
+    assert res.json() == _error(None, -32700, 'Parse error')
+    res = await gw.client.post(
+        f'{BASE}/agents/indexer', json={'jsonrpc': '2.0', 'id': 4}, headers=WORKFLOW
+    )
+    assert res.json() == _error(4, -32600, 'Invalid Request')
+    assert gw.fake.calls == []
+
+
+async def test_an_unreachable_agent_is_an_internal_error(gw: Gateway):
+    res = await gw.rpc('SendMessage', _send_params(), rid=3, agent='ghost')
+    assert res.status_code == 200
+    assert res.json() == _error(3, -32603, "Upstream agent 'ghost' unreachable")
+
+
+# ---------------------------------------------------------------------------
+# Streaming
+# ---------------------------------------------------------------------------
+
+
+async def test_sse_is_relayed_in_order_and_the_state_tracked(gw: Gateway):
+    async with gw.client.stream(
+        'POST',
+        f'{BASE}/agents/indexer',
+        json=_rpc('SendStreamingMessage', _send_params()),
+        headers=WORKFLOW,
+    ) as res:
+        assert res.headers['content-type'].startswith('text/event-stream')
+        raw = b''.join([chunk async for chunk in res.aiter_bytes()])
+    events = [json.loads(d)['result'] for d in SseDataParser().feed(raw)]
+    assert [next(iter(e)) for e in events] == [
+        'task',
+        'statusUpdate',
+        'artifactUpdate',
+        'statusUpdate',
+    ]
+    task_id = events[0]['task']['id']
+
+    tasks = await gw.tasks()
+    assert [(t['id'], t['state']) for t in tasks] == [
+        (task_id, 'TASK_STATE_INPUT_REQUIRED')
+    ]
+    res = await gw.rpc('GetTask', {'id': task_id}, INTRUDER)
+    assert res.json()['error']['code'] == -32001
+
+
+async def test_a_store_failure_does_not_cut_the_stream(gw: Gateway):
+    gw.dao.fail_upserts = True
+    async with gw.client.stream(
+        'POST',
+        f'{BASE}/agents/indexer',
+        json=_rpc('SendStreamingMessage', _send_params()),
+        headers=WORKFLOW,
+    ) as res:
+        raw = b''.join([chunk async for chunk in res.aiter_bytes()])
+    assert len(SseDataParser().feed(raw)) == 4
+
+
+class GatedStream(httpx.AsyncByteStream):
+    """Yields one event, waits for the gate, then ends or breaks."""
+
+    def __init__(self, gate: asyncio.Event, fail: bool) -> None:
+        self.gate = gate
+        self.fail = fail
+        self.closed = False
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield _sse_frame(1, _status_update('t1', 'c1', 'TASK_STATE_WORKING'))
+        await self.gate.wait()
+        if self.fail:
+            raise httpx.ReadError('upstream went away')
+        yield _sse_frame(1, _status_update('t1', 'c1', 'TASK_STATE_COMPLETED'))
+
+    @override
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def _call_asgi_streaming(
+    app: FastAPI, on_chunk: Callable[[], None]
+) -> list[bytes]:
+    """Drive the app at the ASGI level: httpx's ASGITransport buffers responses."""
+    body = json.dumps(_rpc('SendStreamingMessage', _send_params())).encode()
+    path = f'{BASE}/agents/indexer'
+    scope = {
+        'type': 'http',
+        'asgi': {'version': '3.0', 'spec_version': '2.4'},
+        'http_version': '1.1',
+        'method': 'POST',
+        'scheme': 'http',
+        'path': path,
+        'raw_path': path.encode(),
+        'query_string': b'',
+        'root_path': '',
+        'server': ('gw.test', 80),
+        'client': ('127.0.0.1', 1),
+        'headers': [
+            (b'host', b'gw.test'),
+            (b'authorization', b'Bearer key-workflow'),
+            (b'content-type', b'application/json'),
+            (b'a2a-version', b'1.0'),
+        ],
+    }
+    received = asyncio.Event()
+    chunks: list[bytes] = []
+
+    async def receive() -> dict[str, Any]:
+        if not received.is_set():
+            received.set()
+            return {'type': 'http.request', 'body': body, 'more_body': False}
+        await asyncio.Event().wait()  # the client never leaves
+        return {'type': 'http.disconnect'}
+
+    async def send(message: Message) -> None:
+        if message['type'] == 'http.response.body' and message.get('body'):
+            chunks.append(message['body'])
+            on_chunk()
+
+    await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    return chunks
+
+
+@pytest.mark.parametrize('fail', [False, True])
+async def test_sse_is_not_buffered_and_a_broken_upstream_ends_it_cleanly(fail: bool):
+    gate = asyncio.Event()
+    stream = GatedStream(gate, fail)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=stream
+        )
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    # The gate opens once the first event reached the client: this would time
+    # out if the gateway buffered the stream.
+    chunks = await _call_asgi_streaming(gateway.app, gate.set)
+
+    assert b'TASK_STATE_WORKING' in chunks[0]
+    tail = b''.join(chunks[1:])
+    if fail:
+        assert b'event: error' in tail
+        assert b"Upstream agent 'indexer' stream interrupted" in tail
+    else:
+        assert b'TASK_STATE_COMPLETED' in tail
+    assert stream.closed
+    [row] = gateway.dao.rows.values()
+    expected = 'TASK_STATE_WORKING' if fail else 'TASK_STATE_COMPLETED'
+    assert (row.task_id, row.state) == ('t1', expected)
+
+
+async def test_a_client_that_leaves_mid_stream_closes_the_upstream():
+    gate = asyncio.Event()  # never opened: the upstream waits forever
+    stream = GatedStream(gate, fail=False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=stream
+        )
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    first_chunk = asyncio.Event()
+    task = asyncio.create_task(_call_asgi_streaming(gateway.app, first_chunk.set))
+    await asyncio.wait_for(first_chunk.wait(), timeout=5)
+    task.cancel()  # the server cancels the request when its client leaves
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stream.closed
+
+
+# ---------------------------------------------------------------------------
+# Events
+# ---------------------------------------------------------------------------
+
+EVENTS_BUFFER = 'radicalbit_ai_gateway.events.events_processor._events_buffer'
+EMIT_REQUEST = (
+    'radicalbit_ai_gateway.middleware.request_event_middleware.emit_request_event'
+)
+
+
+@pytest.fixture
+def recorded_events() -> Iterator[list[dict[str, Any]]]:
+    """Collect the events these requests record, off the Celery buffer."""
+    recorded: list[dict[str, Any]] = []
+    with patch(EVENTS_BUFFER) as buffer:
+        buffer.add.side_effect = recorded.append
+        yield recorded
+
+
+def _a2a_events(recorded: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [e for e in recorded if e['EVENT_TYPE'] is EventType.A2A_INVOCATION]
+
+
+def _a2a(event: dict[str, Any]) -> dict[str, Any]:
+    """Return the A2A columns of an event, by their short names."""
+    return {k[4:].lower(): v for k, v in event.items() if k.startswith('A2A_')}
+
+
+async def test_a_call_records_one_invocation_under_the_callers_identity(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    task_id = await gw.create_task()
+
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event) == {
+        'method': 'SendMessage',
+        'agent': 'indexer',
+        'task_id': task_id,  # the agent's: the call named none
+        'context_id': gw.fake.tasks[task_id]['contextId'],
+        'state': 'TASK_STATE_WORKING',
+        'hops': 1,
+        'denied': '',
+    }
+    key = KEYS['key-workflow']
+    assert event['API_KEY_UUID'] == key.api_key_uuid
+    assert event['API_KEY_NAME'] == key.api_key_name
+    assert event['GROUP_UUID'] == key.group_uuid
+    assert event['ROUTE_NAME'] == 'agents'
+    assert event['PROJECT_UUID'] == str(PROJECT_UUID)
+    assert event['PROJECT_NAME'] == 'proj'
+    assert event['VALUE'] == 1.0
+    uuid.UUID(event['REQUEST_UUID'])
+
+    await gw.rpc('SendMessage', _send_params(task_id))
+    continued = _a2a(_a2a_events(recorded_events)[-1])
+    assert (continued['task_id'], continued['state']) == (
+        task_id,
+        'TASK_STATE_COMPLETED',
+    )
+
+
+async def test_a_call_without_a_task_records_none(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    await gw.create_task()
+    recorded_events.clear()
+
+    await gw.rpc('ListTasks', {})
+
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event)['method'] == 'ListTasks'
+    assert (_a2a(event)['task_id'], _a2a(event)['state']) == ('', '')
+
+
+async def test_another_keys_task_records_the_refusal_on_that_task(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    task_id = await gw.create_task()
+    recorded_events.clear()
+
+    await gw.rpc('GetTask', {'id': task_id}, INTRUDER)
+
+    [event] = _a2a_events(recorded_events)
+    assert event['API_KEY_UUID'] == KEYS['key-intruder'].api_key_uuid
+    assert _a2a(event) == {
+        'method': 'GetTask',
+        'agent': 'indexer',
+        'task_id': task_id,
+        'context_id': '',
+        'state': '',
+        'hops': 1,
+        'denied': 'not_owned',
+    }
+
+
+@pytest.mark.parametrize(
+    ('call', 'denied', 'hops'),
+    [
+        pytest.param(
+            {'headers': {**WORKFLOW, 'X-RB-A2A-Hops': '3'}}, 'hop_limit', 4, id='hops'
+        ),
+        pytest.param(
+            {'headers': {**WORKFLOW, 'X-RB-A2A-Hops': 'x'}}, 'invalid', 0, id='header'
+        ),
+        pytest.param({'agent': 'ghost'}, 'upstream_unreachable', 1, id='unreachable'),
+    ],
+)
+async def test_a_refused_call_records_why(
+    gw: Gateway,
+    recorded_events: list[dict[str, Any]],
+    call: dict[str, Any],
+    denied: str,
+    hops: int,
+):
+    await gw.rpc('SendMessage', _send_params(), **call)
+
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event)['method'] == 'SendMessage'
+    assert (_a2a(event)['denied'], _a2a(event)['hops']) == (denied, hops)
+
+
+async def test_a_malformed_call_records_an_invalid_one(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    await gw.client.post(
+        f'{BASE}/agents/indexer',
+        content=b'{not json',
+        headers={**WORKFLOW, 'Content-Type': 'application/json'},
+    )
+
+    [event] = _a2a_events(recorded_events)
+    assert (_a2a(event)['method'], _a2a(event)['denied']) == ('', 'invalid')
+
+
+async def test_a_key_not_bound_to_the_route_records_a_refusal(
+    recorded_events: list[dict[str, Any]],
+):
+    gateway = Gateway(key_bound=False)
+    async with gateway.client:
+        await gateway.rpc('GetTask', {'id': 'some-task'})
+
+    [event] = _a2a_events(recorded_events)
+    assert event['API_KEY_UUID'] == KEYS['key-workflow'].api_key_uuid
+    assert event['PROJECT_UUID'] == str(PROJECT_UUID)
+    assert event['ROUTE_NAME'] == 'agents'
+    assert _a2a(event) == {
+        'method': 'GetTask',
+        'agent': 'indexer',
+        'task_id': 'some-task',
+        'context_id': '',
+        'state': '',
+        'hops': 0,
+        'denied': 'not_member',
+    }
+
+
+async def test_an_unknown_agent_records_a_refusal_without_its_alias(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    await gw.rpc('SendMessage', _send_params(), agent='made-up')
+
+    [event] = _a2a_events(recorded_events)
+    assert (_a2a(event)['agent'], _a2a(event)['denied']) == ('', 'invalid')
+
+
+@pytest.mark.parametrize(
+    ('path', 'headers'),
+    [
+        # No key: the event would credit no one.
+        pytest.param(f'{BASE}/agents/indexer', {}, id='unauthenticated'),
+        pytest.param(
+            f'{BASE}/agents/indexer', {'Authorization': 'Bearer nope'}, id='bad-key'
+        ),
+        # A route the caller made up.
+        pytest.param('/proj/nope/a2a/agents/indexer', WORKFLOW, id='unknown-route'),
+    ],
+)
+async def test_a_refusal_with_no_known_caller_or_route_records_nothing(
+    gw: Gateway,
+    recorded_events: list[dict[str, Any]],
+    path: str,
+    headers: dict[str, str],
+):
+    res = await gw.client.post(
+        path, json=_rpc('SendMessage', _send_params()), headers=headers
+    )
+
+    assert 'error' in res.json()
+    assert _a2a_events(recorded_events) == []
+
+
+async def test_a_stream_records_one_invocation_once_it_ends(
+    recorded_events: list[dict[str, Any]],
+):
+    gate = asyncio.Event()
+    stream = GatedStream(gate, fail=False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=stream
+        )
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    recorded_mid_stream: list[int] = []
+
+    def on_chunk() -> None:
+        if not gate.is_set():
+            recorded_mid_stream.append(len(_a2a_events(recorded_events)))
+            gate.set()
+
+    await _call_asgi_streaming(gateway.app, on_chunk)
+
+    assert recorded_mid_stream == [0]
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event) == {
+        'method': 'SendStreamingMessage',
+        'agent': 'indexer',
+        'task_id': 't1',
+        'context_id': 'c1',
+        'state': 'TASK_STATE_COMPLETED',  # the last state the stream reported
+        'hops': 1,
+        'denied': '',
+    }
+
+
+async def test_a_stream_the_client_leaves_is_still_recorded(
+    recorded_events: list[dict[str, Any]],
+):
+    stream = GatedStream(asyncio.Event(), fail=False)  # never ends
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=stream
+        )
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    first_chunk = asyncio.Event()
+    task = asyncio.create_task(_call_asgi_streaming(gateway.app, first_chunk.set))
+    await asyncio.wait_for(first_chunk.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event)['state'] == 'TASK_STATE_WORKING'
+
+
+async def _request_event(
+    method: str,
+    params: dict[str, Any],
+    *,
+    gateway: Gateway | None = None,
+    **rpc: Any,
+) -> RequestEventPayload:
+    """Send one call through RequestEventMiddleware; return its REQUEST event."""
+    gateway = gateway or Gateway(request_events=True)
+    async with gateway.client:
+        with patch(EMIT_REQUEST) as emit:
+            res = await gateway.rpc(method, params, **rpc)
+    assert res.status_code == 200
+    payload = emit.call_args.args[0]
+    assert isinstance(payload, RequestEventPayload)
+    assert payload.request_type is RequestType.A2A
+    return payload
+
+
+async def test_a_forwarded_call_is_a_successful_request(
+    recorded_events: list[dict[str, Any]],
+):
+    payload = await _request_event('SendMessage', _send_params())
+
+    assert payload.status is RequestStatus.SUCCESS
+    assert payload.http_status_code == 200
+    assert payload.api_key_uuid == KEYS['key-workflow'].api_key_uuid
+    assert payload.route_name == 'agents'
+    assert payload.is_streaming is False
+    [event] = _a2a_events(recorded_events)
+    assert event['REQUEST_UUID'] == payload.request_uuid
+
+
+@pytest.mark.parametrize(
+    ('method', 'params', 'rpc', 'error_code'),
+    [
+        # Refused by the gateway.
+        pytest.param('GetTask', {'id': 'not-mine'}, {}, str(-32001), id='not-owned'),
+        pytest.param(
+            'SendMessage', _send_params(), {'agent': 'ghost'}, str(-32603), id='down'
+        ),
+        pytest.param(
+            'SendMessage',
+            _send_params(),
+            {'headers': {'A2A-Version': '1.0'}},
+            str(-32600),
+            id='unauthenticated',
+        ),
+        # Forwarded, and answered with an error by the agent.
+        pytest.param('NoSuchMethod', {}, {}, str(-32601), id='agent-error'),
+    ],
+)
+async def test_a_jsonrpc_error_over_200_is_a_handled_error_request(
+    recorded_events: list[dict[str, Any]],
+    method: str,
+    params: dict[str, Any],
+    rpc: dict[str, Any],
+    error_code: str,
+):
+    """As MCP's: the status code says success, the JSON-RPC error does not."""
+    payload = await _request_event(method, params, **rpc)
+
+    assert payload.http_status_code == 200
+    assert payload.status is RequestStatus.HANDLED_ERROR
+    assert payload.error_type == 'a2a_jsonrpc_error'
+    assert payload.error_code == error_code
+
+
+async def test_a_relayed_stream_is_a_streaming_request(
+    recorded_events: list[dict[str, Any]],
+):
+    payload = await _request_event('SendStreamingMessage', _send_params())
+
+    assert payload.is_streaming is True
+    assert payload.status is RequestStatus.SUCCESS
+    [event] = _a2a_events(recorded_events)
+    assert _a2a(event)['state'] == 'TASK_STATE_INPUT_REQUIRED'

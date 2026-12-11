@@ -1,3 +1,4 @@
+import AgentTaskDetail from '@Container/pages/agents/detail/body';
 import AlertDetail from '@Container/pages/alerts/detail/body';
 import GroupDetail from '@Container/pages/groups/detail/body';
 import RouteDetail from '@Container/pages/routes/detail/body';
@@ -20,6 +21,11 @@ export default function RightColumnContentSwitch() {
       <Route
         element={<AlertDetail />}
         path={`/${PathsEnum.ALERTS}/:uuid`}
+      />
+
+      <Route
+        element={<AgentTaskDetail />}
+        path={`/${PathsEnum.AGENTS}/tasks/:route/:agent/:taskId`}
       />
     </Routes>
   );

@@ -1,8 +1,13 @@
-import { mcpKeysPageSize } from '@Src/constants';
+import { a2aKeysPageSize, mcpKeysPageSize } from '@Src/constants';
 import { useGetProjectBudgetQuery } from '@State/projects/api';
 import { useGetRoutesQuery } from '@State/routes/api';
 import { parseTagsFromTagsKey } from '@State/tags-query-params-factory';
 import {
+  useGetA2aAgentsChartSseQuery,
+  useGetA2aInvocationsByAgentStreamQuery,
+  useGetA2aInvocationsByGroupStreamQuery,
+  useGetA2aInvocationsByKeyStreamQuery,
+  useGetA2aKeyUsageQuery,
   useGetCostsByGroupStreamQuery,
   useGetCostsByKeyStreamQuery,
   useGetCostsByModelStreamQuery,
@@ -117,6 +122,46 @@ const useGetMcpInvocationsByKeyStreamWithRange = ({ keyUuid, routes, retryNonce 
   }, options);
 };
 
+const useGetA2aKeyUsageWithRange = ({ routes, page }, options) => {
+  const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
+
+  return useGetA2aKeyUsageQuery({
+    projectUuid, routes, tags, gte, from, to, page, limit: a2aKeysPageSize,
+  }, { skip: !projectUuid, ...options });
+};
+
+const useGetA2aAgentsChartSseWithRange = ({ routes, groupBy, retryNonce }, options) => {
+  const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
+
+  return useGetA2aAgentsChartSseQuery({
+    projectUuid, routes, tags, groupBy, gte, from, to, retryNonce,
+  }, options);
+};
+
+const useGetA2aInvocationsByAgentStreamWithRange = ({ agentAlias, routes, retryNonce }, options) => {
+  const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
+
+  return useGetA2aInvocationsByAgentStreamQuery({
+    projectUuid, agentAlias, routes, tags, gte, from, to, retryNonce,
+  }, options);
+};
+
+const useGetA2aInvocationsByGroupStreamWithRange = ({ groupUuid, routes, retryNonce }, options) => {
+  const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
+
+  return useGetA2aInvocationsByGroupStreamQuery({
+    projectUuid, groupUuid, routes, tags, gte, from, to, retryNonce,
+  }, options);
+};
+
+const useGetA2aInvocationsByKeyStreamWithRange = ({ keyUuid, routes, retryNonce }, options) => {
+  const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
+
+  return useGetA2aInvocationsByKeyStreamQuery({
+    projectUuid, keyUuid, routes, tags, gte, from, to, retryNonce,
+  }, options);
+};
+
 const useGetCostsByModelStreamWithRange = ({ modelId, routes }, options) => {
   const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
 
@@ -150,6 +195,11 @@ const useGetLimitsStreamWithRange = ({ routes, windowStatuses }, options) => {
 };
 
 export {
+  useGetA2aAgentsChartSseWithRange,
+  useGetA2aInvocationsByAgentStreamWithRange,
+  useGetA2aInvocationsByGroupStreamWithRange,
+  useGetA2aInvocationsByKeyStreamWithRange,
+  useGetA2aKeyUsageWithRange,
   useGetCostsByGroupStreamWithRange,
   useGetCostsByKeyStreamWithRange,
   useGetCostsByModelStreamWithRange,

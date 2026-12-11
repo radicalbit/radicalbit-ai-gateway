@@ -75,6 +75,13 @@ def _create_event_dict(
     mcp_method = extra_attributes.pop('mcp_method', '')
     mcp_alias = extra_attributes.pop('mcp_alias', '')
     mcp_target = extra_attributes.pop('mcp_target', '')
+    a2a_method = extra_attributes.pop('a2a_method', '')
+    a2a_agent = extra_attributes.pop('a2a_agent', '')
+    a2a_task_id = extra_attributes.pop('a2a_task_id', '')
+    a2a_context_id = extra_attributes.pop('a2a_context_id', '')
+    a2a_state = extra_attributes.pop('a2a_state', '')
+    a2a_hops = extra_attributes.pop('a2a_hops', 0)
+    a2a_denied = extra_attributes.pop('a2a_denied', '')
     is_routing = extra_attributes.pop('is_routing', False)
 
     # Convert to strings for ClickHouse Map(LowCardinality(String), String)
@@ -113,6 +120,13 @@ def _create_event_dict(
         'MCP_METHOD': mcp_method,
         'MCP_ALIAS': mcp_alias,
         'MCP_TARGET': mcp_target,
+        'A2A_METHOD': a2a_method,
+        'A2A_AGENT': a2a_agent,
+        'A2A_TASK_ID': a2a_task_id,
+        'A2A_CONTEXT_ID': a2a_context_id,
+        'A2A_STATE': a2a_state,
+        'A2A_HOPS': a2a_hops,
+        'A2A_DENIED': a2a_denied,
         'ATTRIBUTES': extra_attributes_string,
         'TAGS': tags,
     }

@@ -66,9 +66,35 @@ class RequestEventMiddleware:
         segments = [segment for segment in path.split('/') if segment]
         return len(segments) == 3 and segments[2] == 'mcp'
 
+    @staticmethod
+    def is_a2a_request(scope: Scope) -> bool:
+        """Match ``/{project_name}/{route_name}/a2a/...``, the A2A proxy."""
+        path: object = scope.get('path', '')
+        if not isinstance(path, str):
+            return False
+        segments = [segment for segment in path.split('/') if segment]
+        return len(segments) >= 4 and segments[2] == 'a2a'
+
+    @staticmethod
+    def is_a2a_rpc_request(scope: Scope) -> bool:
+        """Match ``POST /{project_name}/{route_name}/a2a/agents/{alias}``, the
+        A2A JSON-RPC endpoint: the only A2A request counted as a request.
+        """
+        if scope.get('method') != 'POST':
+            return False
+        path: object = scope.get('path', '')
+        if not isinstance(path, str):
+            return False
+        segments = [segment for segment in path.split('/') if segment]
+        return len(segments) == 5 and segments[2:4] == ['a2a', 'agents']
+
     @classmethod
     def is_tracked(cls, scope: Scope) -> bool:
-        return scope.get('path', '') in cls.TRACKED_PATHS or cls.is_mcp_request(scope)
+        return (
+            scope.get('path', '') in cls.TRACKED_PATHS
+            or cls.is_mcp_request(scope)
+            or cls.is_a2a_rpc_request(scope)
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope['type'] != 'http':
@@ -76,6 +102,10 @@ class RequestEventMiddleware:
             return
 
         if not self.is_tracked(scope):
+            if self.is_a2a_request(scope):
+                # The A2A catalog, card and task list are not counted as
+                # requests: only the request_uuid their traces carry.
+                scope.setdefault('state', {})['request_uuid'] = str(uuid.uuid4())
             await self.app(scope, receive, send)
             return
 
@@ -164,6 +194,8 @@ class RequestEventMiddleware:
                     # response body). Emitting would fill request_event with
                     # no-op handshake traffic.
                     return
+            elif self.is_a2a_rpc_request(request.scope):
+                request_type = RequestType.A2A
             elif '/audio/transcriptions' in request.url.path:
                 request_type = RequestType.TRANSCRIPTIONS
             elif request.url.path == '/v1/systemone':
@@ -205,11 +237,16 @@ class RequestEventMiddleware:
         ctx: RequestEventContext,
         request_type: RequestType,
     ) -> RequestStatus:
-        # MCP returns JSON-RPC failures as an `error` body over HTTP 200, so the
-        # status code alone would report every failed tools/call as a success.
-        # Scoped to MCP: on the /v1/* endpoints an error always carries a 4xx/5xx,
-        # and widening this would reclassify anything that recovered to a 2xx.
-        if request_type is RequestType.MCP and http_code < 400 and ctx.error_type:
+        # MCP and A2A return JSON-RPC failures as an `error` body over HTTP 200,
+        # so the status code alone would report every failed call as a success.
+        # Scoped to them: on the /v1/* endpoints an error always carries a
+        # 4xx/5xx, and widening this would reclassify anything that recovered
+        # to a 2xx.
+        if (
+            request_type in (RequestType.MCP, RequestType.A2A)
+            and http_code < 400
+            and ctx.error_type
+        ):
             return RequestStatus.HANDLED_ERROR
         if http_code < 400:
             return RequestStatus.SUCCESS

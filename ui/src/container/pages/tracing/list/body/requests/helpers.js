@@ -48,6 +48,7 @@ const FIELDS_BY_TYPE = {
   GUARDRAIL: ['guardrailName', 'guardrailType', 'guardrailWhere', 'guardrailBehavior', 'isJudge'],
   ROUTING: ['routingName', 'routingSelectedModelId'],
   MCP_INVOCATION: ['mcpMethod', 'mcpAlias', 'mcpTarget'],
+  A2A_INVOCATION: ['a2aMethod', 'a2aAgent', 'a2aTaskId', 'a2aState', 'a2aHops', 'a2aDenied'],
   LIMIT_THRESHOLD: ['threshold_percentage', ...LIMIT_FIELDS],
   ...Object.fromEntries(LIMIT_EVENT_TYPES.map((eventType) => [eventType, LIMIT_FIELDS])),
 };
@@ -101,8 +102,8 @@ const eventFields = (event) => {
     .map(({ name, value }) => ({ name, value: formatField(name, value) }));
 };
 
-const eventTone = ({ blocking, eventType, guardrailBehavior }) => {
-  if (blocking) {
+const eventTone = ({ a2aDenied, blocking, eventType, guardrailBehavior }) => {
+  if (blocking || a2aDenied) {
     return 'error';
   }
 

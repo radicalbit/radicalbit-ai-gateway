@@ -109,6 +109,36 @@ def set_mcp_attributes(
         _merge_association_properties(properties)
 
 
+def set_a2a_attributes(
+    method: str | None = None,
+    agent: str | None = None,
+    task_id: str | None = None,
+    context_id: str | None = None,
+    state: str | None = None,
+    hops: int | None = None,
+    denied: str | None = None,
+) -> None:
+    """Record A2A-specific attributes on the current trace.
+
+    ``task_id`` is set only for a task the caller owns or the agent named,
+    never for a client-supplied id that was refused. ``denied`` names the
+    gateway-side check that refused the request (e.g. ``'not_owned'``,
+    ``'hop_limit'``).
+    """
+    properties = {
+        'rb.gateway.a2a_method': method,
+        'rb.gateway.a2a_agent': agent,
+        'rb.gateway.a2a_task_id': task_id,
+        'rb.gateway.a2a_context_id': context_id,
+        'rb.gateway.a2a_state': state,
+        'rb.gateway.a2a_hops': str(hops) if hops is not None else None,
+        'rb.gateway.a2a_denied': denied,
+    }
+    properties = {k: v for k, v in properties.items() if v is not None}
+    if properties:
+        _merge_association_properties(properties)
+
+
 def ensure_endpoint_category(
     func: Callable[P, Awaitable[T]],
 ) -> Callable[P, Awaitable[T]]:

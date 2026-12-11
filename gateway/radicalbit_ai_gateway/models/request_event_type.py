@@ -7,6 +7,7 @@ class RequestType(str, Enum):
     TRANSCRIPTIONS = 'transcriptions'
     DECISION_MODEL = 'decision_model'
     MCP = 'mcp'
+    A2A = 'a2a'
 
 
 class RequestStatus(str, Enum):

@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from alembic import context
 
 from radicalbit_ai_gateway.db.database import Database, BaseTable
+from radicalbit_ai_gateway.db.tables.a2a_task_table import *
 from radicalbit_ai_gateway.db.tables.alert_rule_table import *
 from radicalbit_ai_gateway.db.tables.group_route_table import *
 from radicalbit_ai_gateway.db.tables.group_table import *

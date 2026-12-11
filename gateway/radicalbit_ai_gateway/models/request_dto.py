@@ -130,6 +130,14 @@ class EventDTO(_CamelModel):
     mcp_method: str | None = None
     mcp_alias: str | None = None
     mcp_target: str | None = None
+    # Aliased by hand: to_camel would capitalize after the digit (a2AMethod).
+    a2a_method: str | None = Field(default=None, alias='a2aMethod')
+    a2a_agent: str | None = Field(default=None, alias='a2aAgent')
+    a2a_task_id: str | None = Field(default=None, alias='a2aTaskId')
+    a2a_context_id: str | None = Field(default=None, alias='a2aContextId')
+    a2a_state: str | None = Field(default=None, alias='a2aState')
+    a2a_hops: int = Field(default=0, alias='a2aHops')
+    a2a_denied: str | None = Field(default=None, alias='a2aDenied')
     attributes: dict[str, str] = Field(default_factory=dict)
     # A BLOCK guardrail or any *_LIMIT event: the event that stopped the request
     blocking: bool = False

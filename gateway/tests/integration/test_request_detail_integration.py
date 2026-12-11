@@ -256,6 +256,51 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             for e in detail.events
         ] == cases
 
+    async def test_an_a2a_invocation_carries_its_columns(self):
+        request_uuid = uuid.uuid4()
+        self.insert([_request(request_uuid, request_type=RequestType.A2A)])
+        refused = _event(request_uuid, 'A2A_INVOCATION')
+        refused.a2a_method = 'GetTask'
+        refused.a2a_agent = 'indexer'
+        refused.a2a_task_id = 'task-1'
+        refused.a2a_context_id = 'ctx-1'
+        refused.a2a_state = 'TASK_STATE_WORKING'
+        refused.a2a_hops = 2
+        refused.a2a_denied = 'not_owned'
+        self.insert([refused])
+
+        detail = await self.service.get_request(PROJECT, request_uuid)
+
+        assert detail.request_type == RequestType.A2A
+        [event] = detail.events
+        assert (
+            event.a2a_method,
+            event.a2a_agent,
+            event.a2a_task_id,
+            event.a2a_context_id,
+            event.a2a_state,
+            event.a2a_hops,
+            event.a2a_denied,
+        ) == (
+            'GetTask',
+            'indexer',
+            'task-1',
+            'ctx-1',
+            'TASK_STATE_WORKING',
+            2,
+            'not_owned',
+        )
+        assert event.blocking is False
+
+    async def test_a_non_a2a_event_has_no_a2a_fields(self):
+        request_uuid = uuid.uuid4()
+        self.insert([_request(request_uuid)])
+        self.insert([_event(request_uuid, 'MCP_INVOCATION')])
+
+        [event] = (await self.service.get_request(PROJECT, request_uuid)).events
+
+        assert (event.a2a_method, event.a2a_denied, event.a2a_hops) == (None, None, 0)
+
     async def test_guardrail_parameters_are_never_returned(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid)])

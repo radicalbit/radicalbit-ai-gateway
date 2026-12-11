@@ -2,10 +2,14 @@ const GATEWAY_OWNER = 'gateway';
 const pageSize = 20;
 const requestsPageSize = 50;
 const mcpKeysPageSize = 20;
+const a2aKeysPageSize = 20;
+const a2aTasksPageSize = 50;
+const A2A_TASKS_POLLING_INTERVAL = 3000;
 const startPage = 1;
 const DEFAULT_POLLING_INTERVAL = 2000;
 
 const PathsEnum = {
+  AGENTS: 'agents',
   ALERTS: 'alerts',
   CONFIG: 'config',
   CONFIGURATIONS: 'configs',
@@ -167,6 +171,7 @@ const RequestTypeEnum = {
   TRANSCRIPTIONS: 'transcriptions',
   DECISION_MODEL: 'decision_model',
   MCP: 'mcp',
+  A2A: 'a2a',
 };
 
 const REQUEST_TYPE_LABELS = {
@@ -175,9 +180,13 @@ const REQUEST_TYPE_LABELS = {
   [RequestTypeEnum.TRANSCRIPTIONS]: 'Transcription',
   [RequestTypeEnum.DECISION_MODEL]: 'Decision model',
   [RequestTypeEnum.MCP]: 'MCP',
+  [RequestTypeEnum.A2A]: 'A2A',
 };
 
 export {
+  A2A_TASKS_POLLING_INTERVAL,
+  a2aKeysPageSize,
+  a2aTasksPageSize,
   AlertScopeEnum,
   ALERT_SCOPE_LABELS,
   AlertTimeAggregationEnum,

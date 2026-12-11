@@ -107,6 +107,15 @@ _MCP_HTTP_LITERAL_AUTH = _MCP_CONFIG_PREFIX + (
     '    headers:\n'
     '      Authorization: Bearer literal-pat\n'
 )
+_A2A_CONFIG_PREFIX = (
+    _M1_WITH_SECRET.format(key='VALID_KEY')
+    + _DEFAULT_ROUTE
+    + '    a2a_agents: [indexer]\n'
+    + 'a2a_agents:\n'
+    + '  - alias: indexer\n'
+    + '    url: http://indexer:9101\n'
+    + '    headers:\n'
+)
 
 
 @pytest.mark.usefixtures('_secrets_file_with_empty')
@@ -243,6 +252,12 @@ _MCP_HTTP_LITERAL_AUTH = _MCP_CONFIG_PREFIX + (
             ['mcp_servers[github].headers.Authorization', '!secret', 'line 15'],
             id='mcp-literal-authorization-header',
         ),
+        pytest.param(
+            _A2A_CONFIG_PREFIX + '      Authorization: Bearer literal-token\n',
+            True,
+            ['a2a_agents[indexer].headers.Authorization', '!secret', 'line 14'],
+            id='a2a-literal-authorization-header',
+        ),
     ],
 )
 def test_validate_gateway_config_rejects_with_message(
@@ -334,6 +349,13 @@ def test_mcp_literal_env_token_rejected():
             ),
             True,
             id='mcp-secret-header-and-benign-literal',
+        ),
+        pytest.param(
+            _A2A_CONFIG_PREFIX
+            + '      Authorization: !secret VALID_KEY\n'
+            + '      X-Client-Name: gateway\n',
+            True,
+            id='a2a-secret-header-and-benign-literal',
         ),
         pytest.param(
             _MCP_HTTP_LITERAL_AUTH, False, id='mcp-secrets-skipped-when-check-disabled'

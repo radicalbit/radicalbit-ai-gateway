@@ -138,6 +138,17 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
                     error_type='mcp_jsonrpc_error',
                     error_code='-32602',
                 ),
+                # So does A2A: a refused or failed call.
+                db_mock.get_sample_request_event(
+                    project_uuid=PROJECT,
+                    timestamp=T0 + 40 * M,
+                    route_name='route-a',
+                    request_type=RequestType.A2A,
+                    request_status=HE,
+                    http_status_code=200,
+                    error_type='a2a_jsonrpc_error',
+                    error_code='-32001',
+                ),
                 # Outside the window.
                 _event('route-b', T0 + 3 * H),
                 _event('route-b', T0 + 10 * D),
@@ -147,14 +158,14 @@ class RequestEventDAOTest(DatabaseIntegrationClickhouse):
         stats = dao.get_request_stats_global
         assert await stats(PROJECT, *window) == RequestStats(
             successful_requests=2,
-            error_requests=2,
-            total_requests=4,
-            last_request_timestamp=T0 + 30 * M,
+            error_requests=3,
+            total_requests=5,
+            last_request_timestamp=T0 + 40 * M,
         )
         assert await stats(PROJECT, None, None) == RequestStats(
             successful_requests=4,
-            error_requests=2,
-            total_requests=6,
+            error_requests=3,
+            total_requests=7,
             last_request_timestamp=T0 + 10 * D,
         )
         assert {

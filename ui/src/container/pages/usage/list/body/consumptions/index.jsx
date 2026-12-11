@@ -10,6 +10,8 @@ import { useId } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import CostsGraph from './costs-graph';
 import CostTable from './cost-table';
+import A2aInvocationsGraph from './a2a-invocations-graph';
+import A2aKeysTable from './a2a-keys-table';
 import InvocationsGraph from './invocations-graph';
 import McpInvocationsGraph from './mcp-invocations-graph';
 import McpKeysTable from './mcp-keys-table';
@@ -49,6 +51,10 @@ function Consumptions() {
       <McpInvocationsGraph />
 
       <McpKeysTable />
+
+      <A2aInvocationsGraph />
+
+      <A2aKeysTable />
     </div>
   );
 }

@@ -405,6 +405,8 @@ class GatewayRouteConfigOut(BaseModel):
     plugins: RoutePlugins = None
     mcp_servers: list[AnyMcpServerOut] | None
     responses: RouteResponses = None
+    a2a_agents: list[str] | None = None
+    a2a_max_hops: int | None = None
     used_models: UsedModelsOut | None = None
 
     model_config = ConfigDict(

@@ -93,6 +93,46 @@ def test_an_event_without_the_mcp_fields_writes_the_empty_default(buffer):
     assert row['MCP_TARGET'] == ''
 
 
+def test_an_a2a_invocation_writes_its_columns(buffer):
+    insert_event_record_connect_async(
+        [
+            _event(
+                EVENT_TYPE='A2A_INVOCATION',
+                A2A_METHOD='GetTask',
+                A2A_AGENT='indexer',
+                A2A_TASK_ID='task-1',
+                A2A_CONTEXT_ID='ctx-1',
+                A2A_STATE='TASK_STATE_WORKING',
+                A2A_HOPS=2,
+                A2A_DENIED='not_owned',
+            )
+        ]
+    )
+
+    row = _row(buffer)
+    assert row['A2A_METHOD'] == 'GetTask'
+    assert row['A2A_AGENT'] == 'indexer'
+    assert row['A2A_TASK_ID'] == 'task-1'
+    assert row['A2A_CONTEXT_ID'] == 'ctx-1'
+    assert row['A2A_STATE'] == 'TASK_STATE_WORKING'
+    assert row['A2A_HOPS'] == 2
+    assert row['A2A_DENIED'] == 'not_owned'
+
+
+def test_an_event_without_the_a2a_fields_writes_the_empty_defaults(buffer):
+    """Every other event type, and anything emitted by an older gateway."""
+    insert_event_record_connect_async([_event()])
+
+    row = _row(buffer)
+    assert row['A2A_METHOD'] == ''
+    assert row['A2A_AGENT'] == ''
+    assert row['A2A_TASK_ID'] == ''
+    assert row['A2A_CONTEXT_ID'] == ''
+    assert row['A2A_STATE'] == ''
+    assert row['A2A_HOPS'] == 0
+    assert row['A2A_DENIED'] == ''
+
+
 def test_a_routing_call_writes_the_routing_flag(buffer):
     insert_event_record_connect_async([_event(IS_ROUTING=True)])
 

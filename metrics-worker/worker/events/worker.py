@@ -48,6 +48,13 @@ COLUMN_NAMES = [
     'MCP_ALIAS',
     'MCP_TARGET',
     'IS_ROUTING',
+    'A2A_METHOD',
+    'A2A_AGENT',
+    'A2A_TASK_ID',
+    'A2A_CONTEXT_ID',
+    'A2A_STATE',
+    'A2A_HOPS',
+    'A2A_DENIED',
 ]
 
 
@@ -197,6 +204,13 @@ def insert_event_record_connect_async(event_payload):
             'MCP_ALIAS': event_data.get('MCP_ALIAS', ''),
             'MCP_TARGET': event_data.get('MCP_TARGET', ''),
             'IS_ROUTING': event_data.get('IS_ROUTING', False),
+            'A2A_METHOD': event_data.get('A2A_METHOD', ''),
+            'A2A_AGENT': event_data.get('A2A_AGENT', ''),
+            'A2A_TASK_ID': event_data.get('A2A_TASK_ID', ''),
+            'A2A_CONTEXT_ID': event_data.get('A2A_CONTEXT_ID', ''),
+            'A2A_STATE': event_data.get('A2A_STATE', ''),
+            'A2A_HOPS': event_data.get('A2A_HOPS', 0),
+            'A2A_DENIED': event_data.get('A2A_DENIED', ''),
         }
         buffer.append([values[column] for column in COLUMN_NAMES])
         processed_ids.append(str(request_uuid))

@@ -11,6 +11,7 @@ except ImportError:
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
 from radicalbit_ai_gateway.models.caching import CacheConfig, SemanticCaching
 from radicalbit_ai_gateway.models.fallback import FallbackModelType
 from radicalbit_ai_gateway.models.gateway_route_config import GatewayRouteConfig
@@ -98,6 +99,7 @@ class GatewayConfig(BaseModel):
     guardrails: list[Guardrail] | None = None
     routing: list[AnyRoutingConfig] | None = None
     mcp_servers: list[AnyMcpServer] | None = None
+    a2a_agents: list[A2aAgent] | None = None
 
     @property
     def chat_models_by_id(self) -> dict[str, Model]:
@@ -130,6 +132,18 @@ class GatewayConfig(BaseModel):
             return []
         servers_by_alias = self.mcp_servers_by_alias
         return [servers_by_alias[alias] for alias in route.mcp_servers]
+
+    @property
+    def a2a_agents_by_alias(self) -> dict[str, A2aAgent]:
+        return {a.alias: a for a in (self.a2a_agents or [])}
+
+    def get_route_a2a_agents(self, route_name: str) -> list[A2aAgent]:
+        """Resolve a route's A2A agent aliases to their top-level definitions."""
+        route = self.routes.get(route_name)
+        if route is None or not route.a2a_agents:
+            return []
+        agents_by_alias = self.a2a_agents_by_alias
+        return [agents_by_alias[alias] for alias in route.a2a_agents]
 
     @property
     def is_semantic_caching_enable(self) -> bool:
@@ -269,10 +283,12 @@ class GatewayConfig(BaseModel):
                 or route_emb_ids
                 or route_transcription_ids
                 or route_decision_ids
+                or route.a2a_agents
             ):
                 raise ValueError(
                     f'{scope}must reference at least one of chat_models, '
-                    'embedding_models, transcription_models, or decision_models.'
+                    'embedding_models, transcription_models, decision_models, '
+                    'or a2a_agents.'
                 )
 
             _check_unique_ids(route_chat_ids, 'chat_models', scope)
@@ -644,6 +660,34 @@ class GatewayConfig(BaseModel):
             if missing:
                 raise ValueError(
                     f"Route '{route_name}': mcp_servers not declared in top-level mcp_servers: {', '.join(missing)}"
+                )
+        return self
+
+    @model_validator(mode='after')
+    def validate_a2a_agents(self) -> Self:
+        """Validate top-level A2A agent definitions and route references."""
+        aliases = [a.alias for a in (self.a2a_agents or [])]
+        lowered = [a.lower() for a in aliases]
+        if len(lowered) != len(set(lowered)):
+            dup_lower = {a for a in lowered if lowered.count(a) > 1}
+            duplicates = sorted({a for a in aliases if a.lower() in dup_lower})
+            raise ValueError(
+                'All a2a_agents must have unique aliases (case-insensitively). '
+                f'Duplicates found: {", ".join(duplicates)}'
+            )
+
+        defined = set(aliases)
+        for route_name, route in self.routes.items():
+            route_aliases = route.a2a_agents or []
+            if len(route_aliases) != len(set(route_aliases)):
+                dups = sorted({a for a in route_aliases if route_aliases.count(a) > 1})
+                raise ValueError(
+                    f"Route '{route_name}': duplicate a2a_agents: {', '.join(dups)}"
+                )
+            missing = sorted([a for a in route_aliases if a not in defined])
+            if missing:
+                raise ValueError(
+                    f"Route '{route_name}': a2a_agents not declared in top-level a2a_agents: {', '.join(missing)}"
                 )
         return self
 

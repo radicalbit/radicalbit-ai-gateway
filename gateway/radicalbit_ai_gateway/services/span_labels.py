@@ -16,6 +16,9 @@ _SPAN_LABELS: dict[str, str] = {
     'embeddings': 'Embeddings request',
     'audio_transcriptions': 'Transcription request',
     'mcp_request': 'MCP request',
+    'a2a_request': 'A2A request',
+    'a2a_catalog': 'A2A agent catalog',
+    'a2a_tasks': 'A2A task list',
     # Access
     'auth_api_key': 'Authenticate credential',
     'check_route_access': 'Check route access',
@@ -89,6 +92,8 @@ _SPAN_LABELS: dict[str, str] = {
     'mcp_upstream_get_prompt': 'Upstream get prompt',
     'mcp_upstream_list_resources': 'Upstream list resources',
     'mcp_upstream_read_resource': 'Upstream read resource',
+    # A2A
+    'a2a_task_ownership': 'Check task ownership',
 }
 
 _PROVIDER_LABELS: dict[str, str] = {

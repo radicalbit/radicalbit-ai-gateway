@@ -1,3 +1,4 @@
+import AgentTaskDetailHeader from '@Container/pages/agents/detail/header';
 import AlertDetailHeader from '@Container/pages/alerts/detail/header';
 import GroupDetailHeader from '@Container/pages/groups/detail/header';
 import RouteDetailHeader from '@Container/pages/routes/detail/header';
@@ -20,6 +21,11 @@ export default function RightAltContentSwitch() {
       <Route
         element={<AlertDetailHeader />}
         path={`/${PathsEnum.ALERTS}/:uuid`}
+      />
+
+      <Route
+        element={<AgentTaskDetailHeader />}
+        path={`/${PathsEnum.AGENTS}/tasks/:route/:agent/:taskId`}
       />
     </Routes>
   );

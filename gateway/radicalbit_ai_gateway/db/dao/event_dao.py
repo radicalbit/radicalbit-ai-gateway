@@ -1768,6 +1768,13 @@ class EventDAO:
             'MCP_METHOD',
             'MCP_ALIAS',
             'MCP_TARGET',
+            'A2A_METHOD',
+            'A2A_AGENT',
+            'A2A_TASK_ID',
+            'A2A_CONTEXT_ID',
+            'A2A_STATE',
+            'A2A_HOPS',
+            'A2A_DENIED',
             'ATTRIBUTES',
         ]
         conditions = [

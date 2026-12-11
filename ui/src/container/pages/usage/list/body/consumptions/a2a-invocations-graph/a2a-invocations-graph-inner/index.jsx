@@ -1,0 +1,245 @@
+import Lucide from '@Components/lucide';
+import useDarkModeChart, { updateTheme } from '@Hooks/use-chart-dark-mode';
+import { useGetA2aAgentsChartSseWithRange } from '@State/usage/vertical-hooks';
+import withChartAria from '@Helpers/chart-aria';
+import {
+  Board, Button, Segmented, Spinner, Void,
+} from '@radicalbit/radicalbit-design-system';
+import ReactEChartsCore from 'echarts-for-react/esm/core';
+import { BarChart } from 'echarts/charts';
+import {
+  AriaComponent,
+  DataZoomComponent,
+  GraphicComponent,
+  GridComponent,
+  LegendComponent,
+  TitleComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import { TriangleAlert } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { A2A_DEFAULT_GROUP_BY, A2A_GROUP_BY } from '../group-by';
+import option from './option';
+import useGetNameToId from './use-get-name-to-id';
+
+echarts.use([AriaComponent,
+  BarChart,
+  GridComponent,
+  TooltipComponent,
+  DataZoomComponent,
+  GraphicComponent,
+  LegendComponent,
+  CanvasRenderer,
+  TitleComponent,
+]);
+
+const chartWidthAndHeight = {
+  width: '100%',
+  height: '25rem',
+};
+
+const UNRESOLVED_ALIAS_LABEL = 'Unresolved alias';
+
+const GROUP_BY_OPTIONS = [
+  { value: A2A_GROUP_BY.groups.key, label: A2A_GROUP_BY.groups.label },
+  { value: A2A_GROUP_BY.credentials.key, label: A2A_GROUP_BY.credentials.label },
+  { value: A2A_GROUP_BY.agents.key, label: A2A_GROUP_BY.agents.label },
+];
+
+const useA2aInvocationsChart = (retryNonce) => {
+  const [searchParams] = useSearchParams();
+  const groupBy = searchParams.get('a2aGroupBy') || A2A_DEFAULT_GROUP_BY;
+  const routes = searchParams.get('routes')
+    ? searchParams.get('routes').split(',')
+    : [];
+
+  return useGetA2aAgentsChartSseWithRange({ routes, groupBy, retryNonce });
+};
+
+function A2aInvocationsGraphInner() {
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const { data } = useA2aInvocationsChart(retryNonce);
+
+  const handleOnRetry = () => {
+    setRetryNonce((prev) => prev + 1);
+  };
+
+  if (data?.isSseLoading) {
+    return <IsLoading />;
+  }
+
+  if (data?.isSseError) {
+    return <IsError onRetry={handleOnRetry} />;
+  }
+
+  if (!data?.chart?.data?.length) {
+    return <IsEmpty />;
+  }
+
+  if (!data?.isSseSuccess) {
+    return false;
+  }
+
+  return <IsSuccess chart={data.chart} />;
+}
+
+function IsLoading() {
+  return (
+    <div className="relative">
+      <Board
+        main={(
+          <>
+            <Void
+              actions={<Spinner spinning />}
+              description="Fetching the latest A2A invocations. The chart will appear as soon as it is ready."
+              style={chartWidthAndHeight}
+              title="Loading A2A Invocations"
+            />
+
+            <GroupByTabs />
+          </>
+        )}
+        size="xsmall"
+      />
+    </div>
+  );
+}
+
+function IsError({ onRetry }) {
+  return (
+    <div className="relative">
+      <Board
+        main={(
+          <>
+            <Void
+              actions={<Button onClick={onRetry}>Retry</Button>}
+              description={(
+                <>
+                  This might be temporary
+                  <br />
+                  please retry later
+                </>
+              )}
+              image={<Lucide icon={TriangleAlert} />}
+              style={chartWidthAndHeight}
+              title="Unable to load A2A invocations"
+            />
+
+            <GroupByTabs />
+          </>
+        )}
+        size="xsmall"
+      />
+    </div>
+  );
+}
+
+function IsEmpty() {
+  return (
+    <div className="relative">
+      <Board
+        main={(
+          <>
+            <Void
+              description="No A2A invocations data available yet. Chart will appear automatically when some data arrived."
+              style={chartWidthAndHeight}
+              title="A2A Invocations Overview"
+            />
+
+            <GroupByTabs />
+          </>
+        )}
+        size="xsmall"
+      />
+    </div>
+  );
+}
+
+function IsSuccess({ chart }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const groupBy = searchParams.get('a2aGroupBy') || A2A_DEFAULT_GROUP_BY;
+
+  const chartRef = useRef(null);
+  const nameToId = useGetNameToId(chart?.data);
+
+  const series = useMemo(() => (chart?.data || []).map(({ name, data: d }) => ({
+    name: name || UNRESOLVED_ALIAS_LABEL,
+    data: d || [],
+  })), [chart?.data]);
+
+  const handleOnChartReady = () => {
+    updateTheme(chartRef);
+  };
+
+  const handleOnClick = (params) => {
+    const id = nameToId[params.seriesName];
+
+    if (!id) {
+      return;
+    }
+
+    setSearchParams((prev) => {
+      prev.set('a2aDrillDownEntity', groupBy);
+      prev.set('a2aDrillDownId', id);
+      return prev;
+    });
+  };
+
+  useDarkModeChart(chartRef, series);
+
+  return (
+    <div className="relative">
+      <ReactEChartsCore
+        echarts={echarts}
+        lazyUpdate
+        notMerge={false}
+        onChartReady={handleOnChartReady}
+        onEvents={{ click: handleOnClick }}
+        option={withChartAria(option({
+          xAxisData: chart?.timestamp || [],
+          series,
+          granularity: chart?.granularity,
+          total: chart?.total,
+        }))}
+        ref={chartRef}
+        style={{
+          ...chartWidthAndHeight,
+          borderRadius: 'var(--coo-border-radius-small)',
+          overflow: 'hidden',
+        }}
+      />
+
+      <GroupByTabs />
+    </div>
+  );
+}
+
+function GroupByTabs() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const groupBy = searchParams.get('a2aGroupBy') || A2A_DEFAULT_GROUP_BY;
+
+  const handleOnChangeGroupBy = (value) => {
+    setSearchParams((prev) => {
+      prev.set('a2aGroupBy', value);
+      return prev;
+    });
+  };
+
+  return (
+    <div className="absolute right-4 top-4 z-10">
+      <Segmented
+        onChange={handleOnChangeGroupBy}
+        options={GROUP_BY_OPTIONS}
+        size="large"
+        type="highlighted"
+        value={groupBy}
+      />
+    </div>
+  );
+}
+
+export default A2aInvocationsGraphInner;

@@ -1,3 +1,4 @@
+import AgentsListHeader from '@Container/pages/agents/list/header';
 import AlertsListHeader from '@Container/pages/alerts/list/header';
 import ConfigurationsListHeader from '@Container/pages/configurations/list/header';
 import GroupsListHeader from '@Container/pages/groups/list/header/';
@@ -33,6 +34,10 @@ export default function MainHeaderContentSwitch() {
       <Route element={<TracingListHeader />} path={`/${PathsEnum.OBSERVABILITY}`} />
 
       <Route element={<UsageListHeader />} path={`/${PathsEnum.USAGE}`} />
+
+      <Route element={<AgentsListHeader />} path={`/${PathsEnum.AGENTS}`} />
+
+      <Route element={<AgentsListHeader />} path={`/${PathsEnum.AGENTS}/tasks/:route/:agent/:taskId`} />
 
       <Route element={<ProjectsListHeader />} path={`/${PathsEnum.PROJECTS}`} />
 

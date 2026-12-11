@@ -115,6 +115,24 @@ class McpInvocationEventPayload(EventBase[Literal[EventType.MCP_INVOCATION]]):
     mcp_target: str = ''
 
 
+class A2aInvocationEventPayload(EventBase[Literal[EventType.A2A_INVOCATION]]):
+    """One JSON-RPC call to an A2A agent, forwarded or refused.
+
+    ``a2a_task_id`` is the task the call named, else the one the agent
+    answered with. ``a2a_state`` is the last task state the agent reported.
+    ``a2a_denied`` is why the gateway refused the call, empty if it forwarded
+    it. ``a2a_agent`` is empty when the alias is not configured on the route.
+    """
+
+    a2a_method: str
+    a2a_agent: str = ''
+    a2a_task_id: str = ''
+    a2a_context_id: str = ''
+    a2a_state: str = ''
+    a2a_hops: int = 0
+    a2a_denied: str = ''
+
+
 class LimitScope(StrEnum):
     """The entity that owns the limit counter.
 
@@ -185,6 +203,7 @@ class RequestEventPayload(BaseModel):
         RequestType.TRANSCRIPTIONS,
         RequestType.DECISION_MODEL,
         RequestType.MCP,
+        RequestType.A2A,
     ]
     is_streaming: bool = False
     status: Literal[
@@ -209,6 +228,7 @@ EventPayload = Annotated[
         RoutingEventPayload,
         LimitEventPayload,
         McpInvocationEventPayload,
+        A2aInvocationEventPayload,
     ],
     Field(discriminator='event_type'),
 ]

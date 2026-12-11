@@ -2,7 +2,7 @@ import Lucide from '@Components/lucide';
 import { PathsEnum } from '@Src/constants';
 import { Button } from '@radicalbit/radicalbit-design-system';
 import {
-  FolderOpen, Gauge, Key, Lock, Route, Settings2, Signpost, Users,
+  Bot, FolderOpen, Gauge, Key, Lock, Route, Settings2, Signpost, Users,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
@@ -79,8 +79,16 @@ const observability = (hasLeftColumnCollapsed) => ({
   link: getLink(PathsEnum.OBSERVABILITY, 'Observability'),
 });
 
+const agents = (hasLeftColumnCollapsed) => ({
+  position: 10,
+  title: hasLeftColumnCollapsed ? <CollapsedTitle>Agents</CollapsedTitle> : 'Agents',
+  icon: <Lucide icon={Bot} size="md" />,
+  key: PathsEnum.AGENTS,
+  link: getLink(PathsEnum.AGENTS, 'Agents'),
+});
+
 const groups = (hasLeftColumnCollapsed) => ({
-  position: 12,
+  position: 13,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '7', shape: 'circle' }] }}>Groups</CollapsedTitle> : 'Groups',
   icon: <Lucide icon={Users} size="md" />,
   key: PathsEnum.GROUPS,
@@ -88,7 +96,7 @@ const groups = (hasLeftColumnCollapsed) => ({
 });
 
 const keys = (hasLeftColumnCollapsed) => ({
-  position: 13,
+  position: 14,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '8', shape: 'circle' }] }}>Credentials</CollapsedTitle> : 'Credentials',
   icon: <Lucide icon={Key} size="md" />,
   key: PathsEnum.CREDENTIALS,
@@ -96,7 +104,7 @@ const keys = (hasLeftColumnCollapsed) => ({
 });
 
 const alerts = (hasLeftColumnCollapsed) => ({
-  position: 14,
+  position: 15,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '9', shape: 'circle' }] }}>Alert</CollapsedTitle> : 'Alert',
   icon: <Lucide icon={Settings2} size="md" />,
   key: PathsEnum.ALERTS,
@@ -114,9 +122,10 @@ const allRoutes = (hasLeftColumnCollapsed) => [
     routes(hasLeftColumnCollapsed),
     usage(hasLeftColumnCollapsed),
     observability(hasLeftColumnCollapsed),
+    agents(hasLeftColumnCollapsed),
   ]),
-  divider('separator2', 10),
-  group('manage-header', 'Manage', 11, hasLeftColumnCollapsed, [
+  divider('separator2', 11),
+  group('manage-header', 'Manage', 12, hasLeftColumnCollapsed, [
     groups(hasLeftColumnCollapsed),
     keys(hasLeftColumnCollapsed),
     alerts(hasLeftColumnCollapsed),

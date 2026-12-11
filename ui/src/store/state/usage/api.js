@@ -4,6 +4,74 @@ import eventSourceWithBackoff from '@State/event-source-with-backoff';
 import { appendTagsToParams } from '@State/tags-query-params-factory';
 import timeFiltersQueryParamFactory from '@State/time-filter-query-params-factory';
 
+const DEFAULT_A2A_CHART_STATE = {
+  chart: null,
+  isSseLoading: true,
+  isSseError: false,
+  isSseSuccess: false,
+  sseErrorMessage: null,
+};
+
+// The A2A invocation charts mirror the MCP ones: one SSE stream, the whole chart in each message.
+const a2aChartStreamQuery = (builder, { buildPath, init = () => ({}), errorMessage }) => builder.query({
+  keepUnusedDataFor: 0,
+  queryFn: () => ({ data: DEFAULT_A2A_CHART_STATE }),
+  async onCacheEntryAdded(
+    args,
+    { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+  ) {
+    const {
+      projectUuid, routes, tags, from, to, gte,
+    } = args;
+
+    try {
+      await cacheDataLoaded;
+
+      const params = timeFiltersQueryParamFactory({ from, to, gte, init: init(args) });
+
+      if (routes && routes.length > 0) {
+        routes.forEach((route) => { params.append('routes', route); });
+      }
+
+      appendTagsToParams(params, tags);
+
+      const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents${buildPath(args)}/stream?${params.toString()}`;
+      const subscription = eventSourceWithBackoff({
+        url,
+        onMessage: (parsed) => {
+          updateCachedData(() => ({
+            chart: parsed,
+            isSseLoading: false,
+            isSseError: false,
+            isSseSuccess: true,
+            sseErrorMessage: null,
+          }));
+        },
+        onStreamError: () => {
+          updateCachedData((draft) => {
+            draft.isSseLoading = false;
+            draft.isSseError = true;
+            draft.isSseSuccess = false;
+            draft.sseErrorMessage = errorMessage;
+          });
+        },
+      });
+
+      await cacheEntryRemoved;
+      subscription.close();
+    } catch (error) {
+      console.error(error);
+
+      updateCachedData((draft) => {
+        draft.isSseLoading = false;
+        draft.isSseError = true;
+        draft.isSseSuccess = false;
+        draft.sseErrorMessage = error?.message ?? null;
+      });
+    }
+  },
+});
+
 const DEFAULT_MCP_SERVERS_CHART_STATE = {
   chart: null,
   isSseLoading: true,
@@ -827,6 +895,51 @@ export const usageApiSlice = apiService.injectEndpoints({
       },
     }),
 
+    getA2aAgentsChartSse: a2aChartStreamQuery(builder, {
+      buildPath: () => '',
+      init: ({ groupBy }) => ({ group_by: groupBy }),
+      errorMessage: 'Unable to stream A2A agent invocations',
+    }),
+
+    getA2aInvocationsByAgentStream: a2aChartStreamQuery(builder, {
+      buildPath: ({ agentAlias }) => `/agent/${encodeURIComponent(agentAlias)}`,
+      errorMessage: 'Unable to stream A2A invocations by agent',
+    }),
+
+    getA2aInvocationsByGroupStream: a2aChartStreamQuery(builder, {
+      buildPath: ({ groupUuid }) => `/group/${encodeURIComponent(groupUuid)}`,
+      errorMessage: 'Unable to stream A2A invocations by group',
+    }),
+
+    getA2aInvocationsByKeyStream: a2aChartStreamQuery(builder, {
+      buildPath: ({ keyUuid }) => `/key/${encodeURIComponent(keyUuid)}`,
+      errorMessage: 'Unable to stream A2A invocations by key',
+    }),
+
+    getA2aKeyUsage: builder.query({
+      query: ({
+        projectUuid, routes, tags, from, to, gte, page, limit,
+      }) => {
+        const params = timeFiltersQueryParamFactory({ from, to, gte, init: {} });
+
+        if (routes && routes.length > 0) {
+          routes.forEach((route) => { params.append('routes', route); });
+        }
+
+        appendTagsToParams(params, tags);
+
+        if (page !== undefined) {
+          params.append('_page', page);
+        }
+
+        if (limit !== undefined) {
+          params.append('_limit', limit);
+        }
+
+        return { url: `/projects/${projectUuid}/usage/a2a/keys?${params.toString()}` };
+      },
+    }),
+
     getCostsModelBreakdown: builder.query({
       query: ({
         projectUuid, entityId, timestamp, granularity, routes, tags,
@@ -888,6 +1001,11 @@ export const {
   useGetMcpInvocationsByGroupStreamQuery,
   useGetMcpInvocationsByKeyStreamQuery,
   useGetMcpKeyUsageQuery,
+  useGetA2aAgentsChartSseQuery,
+  useGetA2aInvocationsByAgentStreamQuery,
+  useGetA2aInvocationsByGroupStreamQuery,
+  useGetA2aInvocationsByKeyStreamQuery,
+  useGetA2aKeyUsageQuery,
   useGetCostsByModelStreamQuery,
   useGetCostsByGroupStreamQuery,
   useGetCostsByKeyStreamQuery,
