@@ -12,6 +12,8 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 import httpx
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.trace import StatusCode
 import pytest
 from starlette.types import Message
 from typing_extensions import override
@@ -1168,3 +1170,178 @@ async def test_a_relayed_stream_is_a_streaming_request(
     assert payload.status is RequestStatus.SUCCESS
     [event] = _a2a_events(recorded_events)
     assert _a2a(event)['state'] == 'TASK_STATE_INPUT_REQUIRED'
+
+
+# ---------------------------------------------------------------------------
+# Traces
+# ---------------------------------------------------------------------------
+
+ROOT_SPAN = 'a2a_request.workflow'
+AGENT_SPAN = 'a2a_upstream_request.task'
+A2A_ATTR = 'traceloop.association.properties.rb.gateway.'
+
+
+async def _spans_of(
+    span_collector: Any, send: Callable[[], Any]
+) -> dict[str, ReadableSpan]:
+    """Return the gateway's spans one call leaves, by name; ``send`` makes the
+    call. The fake agent's FastAPI spans are left out.
+    """
+    span_collector.spans.clear()
+    span_collector.on = True
+    try:
+        res = await send()
+    finally:
+        span_collector.on = False
+    assert res.status_code == 200
+    gateway_spans: list[ReadableSpan] = [
+        span
+        for span in span_collector.spans
+        if span.name.endswith(('.workflow', '.task'))
+    ]
+    spans = {span.name: span for span in gateway_spans}
+    assert len(spans) == len(gateway_spans)
+    return spans
+
+
+def _attr(span: ReadableSpan, name: str) -> object:
+    return (span.attributes or {}).get(f'{A2A_ATTR}{name}')
+
+
+def _io(span: ReadableSpan, name: str) -> Any:
+    raw = (span.attributes or {})[f'traceloop.entity.{name}']
+    assert isinstance(raw, str)
+    return json.loads(raw)
+
+
+def _is_child(span: ReadableSpan, parent: ReadableSpan) -> bool:
+    return span.parent is not None and span.parent.span_id == parent.context.span_id
+
+
+def _lasts(span: ReadableSpan) -> int:
+    assert span.start_time is not None
+    assert span.end_time is not None
+    return span.end_time - span.start_time
+
+
+async def test_the_agent_call_is_a_span_with_the_request_and_the_answer(
+    gw: Gateway, span_collector: Any
+):
+    params = _send_params()
+    spans = await _spans_of(span_collector, lambda: gw.rpc('SendMessage', params))
+
+    root, agent = spans[ROOT_SPAN], spans[AGENT_SPAN]
+    assert _is_child(agent, root)
+    assert agent.status.status_code is not StatusCode.ERROR
+    assert _attr(agent, 'operation_category') == 'invocation'
+    assert _attr(agent, 'a2a_upstream_status') == '200'
+    # The JSON-RPC request in, the agent's answer out.
+    assert _io(agent, 'input')['args'][1] == _rpc('SendMessage', params)
+    task = _io(agent, 'output')['result']['task']
+    assert _attr(agent, 'a2a_task_id') == task['id']
+    # The agent's static headers never reach the trace.
+    assert 'agent-secret' not in json.dumps(dict(agent.attributes or {}))
+    # The request's span says how the call ended.
+    assert _attr(root, 'operation_category') == 'endpoint'
+    assert _attr(root, 'a2a_task_id') == task['id']
+    assert _attr(root, 'a2a_state') == 'TASK_STATE_WORKING'
+    assert root.status.status_code is not StatusCode.ERROR
+
+
+class SlowStream(httpx.AsyncByteStream):
+    """Two events, a pause between them."""
+
+    PAUSE = 0.05
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield _sse_frame(1, _status_update('t1', 'c1', 'TASK_STATE_WORKING'))
+        await asyncio.sleep(self.PAUSE)
+        yield _sse_frame(1, _status_update('t1', 'c1', 'TASK_STATE_COMPLETED'))
+
+
+def _streaming_gateway(stream: httpx.AsyncByteStream) -> Gateway:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=stream
+        )
+
+    return Gateway(transport=httpx.MockTransport(handler))
+
+
+async def test_a_streamed_call_is_traced_until_the_stream_ends(span_collector: Any):
+    gateway = _streaming_gateway(SlowStream())
+    async with gateway.client:
+        spans = await _spans_of(
+            span_collector,
+            lambda: gateway.rpc('SendStreamingMessage', _send_params()),
+        )
+
+    root, agent = spans[ROOT_SPAN], spans[AGENT_SPAN]
+    assert _is_child(agent, root)
+    pause = int(SlowStream.PAUSE * 1e9)
+    assert _lasts(agent) >= pause
+    assert root.end_time is not None
+    assert agent.end_time is not None
+    assert root.end_time >= agent.end_time
+    # The last event's state, on the agent call's span and the request's.
+    for span in (agent, root):
+        assert _attr(span, 'a2a_task_id') == 't1'
+        assert _attr(span, 'a2a_state') == 'TASK_STATE_COMPLETED'
+        assert span.status.status_code is not StatusCode.ERROR
+
+
+async def test_a_broken_stream_fails_both_spans(span_collector: Any):
+    gate = asyncio.Event()
+    gate.set()
+    gateway = _streaming_gateway(GatedStream(gate, fail=True))
+    async with gateway.client:
+        spans = await _spans_of(
+            span_collector,
+            lambda: gateway.rpc('SendStreamingMessage', _send_params()),
+        )
+
+    root, agent = spans[ROOT_SPAN], spans[AGENT_SPAN]
+    assert agent.status.status_code is StatusCode.ERROR
+    assert root.status.status_code is StatusCode.ERROR
+    assert root.status.description == "Upstream agent 'indexer' stream interrupted"
+    assert _attr(root, 'a2a_error_code') == '-32603'
+
+
+async def test_an_agents_jsonrpc_error_fails_both_spans(
+    gw: Gateway, span_collector: Any
+):
+    spans = await _spans_of(span_collector, lambda: gw.rpc('NoSuchMethod', {}))
+
+    for span in (spans[AGENT_SPAN], spans[ROOT_SPAN]):
+        assert span.status.status_code is StatusCode.ERROR
+        assert span.status.description == 'Method not found'
+        assert _attr(span, 'a2a_error_code') == '-32601'
+
+
+async def test_an_unreachable_agent_fails_the_agent_call_span(
+    gw: Gateway, span_collector: Any
+):
+    spans = await _spans_of(
+        span_collector, lambda: gw.rpc('SendMessage', _send_params(), agent='ghost')
+    )
+
+    agent, root = spans[AGENT_SPAN], spans[ROOT_SPAN]
+    assert agent.status.status_code is StatusCode.ERROR
+    assert [event.name for event in agent.events] == ['exception']
+    assert root.status.status_code is StatusCode.ERROR
+    assert root.status.description == "Upstream agent 'ghost' unreachable"
+    assert _attr(root, 'a2a_denied') == 'upstream_unreachable'
+
+
+async def test_a_refused_call_never_calls_the_agent(gw: Gateway, span_collector: Any):
+    headers = {**WORKFLOW, 'X-RB-A2A-Hops': '3'}
+    spans = await _spans_of(
+        span_collector, lambda: gw.rpc('GetTask', {'id': 't1'}, headers=headers)
+    )
+
+    assert AGENT_SPAN not in spans
+    root = spans[ROOT_SPAN]
+    assert root.status.status_code is StatusCode.ERROR
+    assert _attr(root, 'a2a_denied') == 'hop_limit'
+    assert _attr(root, 'a2a_error_code') == '-32099'

@@ -92,6 +92,8 @@ _SPAN_LABELS: dict[str, str] = {
     'mcp_upstream_get_prompt': 'Upstream get prompt',
     'mcp_upstream_list_resources': 'Upstream list resources',
     'mcp_upstream_read_resource': 'Upstream read resource',
+    # A2A
+    'a2a_upstream_request': 'Call agent',
 }
 
 _PROVIDER_LABELS: dict[str, str] = {

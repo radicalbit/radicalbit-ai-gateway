@@ -6,9 +6,14 @@ task of the route's agents. The key that created a task is recorded only.
 
 The upstream response is relayed as-is. SSE is relayed chunk by chunk as it
 arrives; a side parser reads the ``data:`` payloads only to record task state.
+
+The call to the agent is a span of its own, ``a2a_upstream_request``: it ends
+with the answer, or with the stream it relays. What the agent answered (task,
+state, JSON-RPC error) is recorded on it as it comes, then on the request's
+span once the call is over.
 """
 
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import json
 import logging
@@ -18,6 +23,7 @@ from uuid import UUID
 from fastapi import Response
 from fastapi.responses import JSONResponse
 import httpx
+from starlette.responses import Content
 
 from radicalbit_ai_gateway.a2a_proxy import jsonrpc
 from radicalbit_ai_gateway.a2a_proxy.headers import (
@@ -38,15 +44,20 @@ from radicalbit_ai_gateway.models.a2a_task import A2aTaskOwner
 from radicalbit_ai_gateway.models.event_payload import A2aInvocationEventPayload
 from radicalbit_ai_gateway.models.event_type import EventType
 from radicalbit_ai_gateway.models.request_identity import RequestIdentity
-from radicalbit_ai_gateway.telemetry.tracing import record_error
+from radicalbit_ai_gateway.telemetry.tracing import record_error, task
 from radicalbit_ai_gateway.utils.app_config import get_app_config
-from radicalbit_ai_gateway.utils.trace_attributes import set_a2a_attributes
+from radicalbit_ai_gateway.utils.trace_attributes import (
+    OperationCategory,
+    set_a2a_attributes,
+    set_operation_category,
+)
 
 logger = logging.getLogger(get_app_config().log_config.logger_name)
 
 UPSTREAM_CONNECT_TIMEOUT = 5.0
 
 OnEvent = Callable[[str], Awaitable[None]]
+OnPayload = Callable[[Any], Awaitable[None]]
 
 
 def _is_sse(response: httpx.Response) -> bool:
@@ -71,6 +82,9 @@ class A2aCall:
 
     ``task_id`` is the task the call named, refused or not, else the one the
     agent answered with: a task's history shows every call made on it.
+
+    ``error`` and ``error_code`` are the JSON-RPC error the call was answered
+    with, if any, for the trace.
     """
 
     identity: RequestIdentity | None
@@ -82,15 +96,19 @@ class A2aCall:
     state: str = ''
     hops: int = 0
     denied: str = ''
+    error: str = ''
+    error_code: str = ''
 
     def streamed(self) -> None:
         if self.request_ctx is not None:
             self.request_ctx.is_streaming = True
 
-    def failed(self, code: object) -> None:
+    def failed(self, code: object, message: str) -> None:
         """Report a JSON-RPC error answered over HTTP 200: the REQUEST event
         reads it back to record the call as an error, as MCP's are.
         """
+        self.error = message
+        self.error_code = '' if code is None else str(code)
         if self.request_ctx is not None:
             self.request_ctx.error_type = 'a2a_jsonrpc_error'
             self.request_ctx.error_code = None if code is None else str(code)
@@ -133,6 +151,42 @@ class _Upstream:
         await self.client.aclose()
 
 
+class _AgentRequest:
+    """A request to an agent, ready to send, and what records its answer.
+
+    Not a dataclass: the agent call's span records it by its class name
+    only, as its input. The request carries the agent's url and static
+    headers, which can hold credentials.
+    """
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        request: httpx.Request,
+        request_id: RequestId,
+        call: A2aCall,
+        record: OnPayload,
+    ) -> None:
+        self.client = client
+        self.request = request
+        self.request_id = request_id
+        self.call = call
+        self.record = record
+
+
+class _Answer:
+    """An agent's response, read whole. The agent call's span records its
+    JSON-RPC payload, None if it is not JSON, as its output (``to_json``).
+    """
+
+    def __init__(self, response: httpx.Response, payload: Any) -> None:
+        self.response = response
+        self.payload = payload
+
+    def to_json(self) -> object:
+        return self.payload
+
+
 class A2aService:
     """Proxies JSON-RPC requests to A2A agents and records which key created
     which task.
@@ -157,10 +211,9 @@ class A2aService:
         """Refuse a request gateway-side: a JSON-RPC error over HTTP 200.
         ``denied`` names the check that refused it.
         """
-        set_a2a_attributes(denied=denied)
-        record_error(message)
         call.denied = denied
-        call.failed(code)
+        call.failed(code, message)
+        self._record_outcome(call)
         call.emit()
         return JSONResponse(jsonrpc.error_response(request_id, code, message))
 
@@ -245,25 +298,18 @@ class A2aService:
             call.task_id = task_id
             set_a2a_attributes(task_id=task_id)
 
-        unreachable = f"Upstream agent '{agent.alias}' unreachable"
-        upstream = await self._send(
-            agent, raw_body, build_upstream_headers(agent, headers, hops)
-        )
-        if upstream is None:
-            return self.reject(
-                request_id,
-                jsonrpc.INTERNAL_ERROR,
-                unreachable,
-                call,
-                'upstream_unreachable',
-            )
-
         async def record(payload: Any) -> None:
             if not isinstance(payload, dict):
                 return
             error = payload.get('error')
             if isinstance(error, dict):
-                call.failed(error.get('code'))
+                message = error.get('message')
+                call.failed(
+                    error.get('code'),
+                    message if isinstance(message, str) else 'JSON-RPC error',
+                )
+                set_a2a_attributes(error_code=call.error_code or None)
+                record_error(call.error)
             if method not in jsonrpc.TASK_RESULT_METHODS:
                 return
             for update in jsonrpc.task_updates(payload.get('result')):
@@ -279,46 +325,40 @@ class A2aService:
                     project_uuid, route_name, agent.alias, update, owner, hops
                 )
 
-        if _is_sse(upstream.response):
-
-            async def on_event(data: str) -> None:
-                try:
-                    await record(json.loads(data))
-                except Exception:
-                    # A bad event or a store failure must not cut the stream.
-                    logger.exception(
-                        'Failed to record an SSE event from %s', agent.alias
-                    )
-
-            call.streamed()
-            return self._relay(upstream, request_id, call, on_event)
-
+        client = self._http_client_factory()
+        request = client.build_request(
+            'POST',
+            agent.url,
+            content=raw_body,
+            headers=build_upstream_headers(agent, headers, hops),
+            timeout=httpx.Timeout(agent.timeout, connect=UPSTREAM_CONNECT_TIMEOUT),
+        )
+        set_operation_category(OperationCategory.INVOCATION)
         try:
-            raw = await upstream.response.aread()
+            answer = await self._call_agent(
+                body, _AgentRequest(client, request, request_id, call, record)
+            )
         except httpx.HTTPError as exc:
-            logger.warning('A2A agent %s response broke: %r', agent.alias, exc)
+            # The alias only: the agent's url can carry credentials.
+            logger.warning('A2A agent %s unreachable: %r', agent.alias, exc)
             return self.reject(
                 request_id,
                 jsonrpc.INTERNAL_ERROR,
-                unreachable,
+                f"Upstream agent '{agent.alias}' unreachable",
                 call,
                 'upstream_unreachable',
             )
-        finally:
-            await upstream.close()
-        try:
-            payload = json.loads(raw)
-        except ValueError:
-            payload = None  # not JSON-RPC: relayed untouched
-        await record(payload)
+        if isinstance(answer, StreamingResponseWithStatusCode):
+            answer.body_iterator = self._then_record_outcome(answer.body_iterator, call)
+            return answer
+        self._record_outcome(call)
         call.emit()
+        response = answer.response
         return Response(
-            content=raw,
-            status_code=upstream.response.status_code,
-            media_type=upstream.response.headers.get(
-                'content-type', 'application/json'
-            ),
-            headers=response_headers(upstream.response.headers),
+            content=response.content,
+            status_code=response.status_code,
+            media_type=response.headers.get('content-type', 'application/json'),
+            headers=response_headers(response.headers),
         )
 
     async def tasks(
@@ -341,27 +381,76 @@ class A2aService:
             for row in rows
         ]
 
-    async def _send(
-        self, agent: A2aAgent, raw_body: bytes, headers: dict[str, str]
-    ) -> _Upstream | None:
-        """Send the request; return the response with its body still unread,
-        None if the agent cannot be reached.
+    @task(name='a2a_upstream_request')
+    async def _call_agent(
+        self, message: Any, agent_request: _AgentRequest
+    ) -> _Answer | StreamingResponseWithStatusCode:
+        """Send ``message``, the JSON-RPC request, to the agent; return its
+        answer read whole, or the response relaying its stream. The span ends
+        with the stream (see ``tracing``).
+
+        Raises ``httpx.HTTPError`` if the agent cannot be reached, or its
+        answer breaks before it is read.
         """
-        client = self._http_client_factory()
-        request = client.build_request(
-            'POST',
-            agent.url,
-            content=raw_body,
-            headers=headers,
-            timeout=httpx.Timeout(agent.timeout, connect=UPSTREAM_CONNECT_TIMEOUT),
-        )
+        client, call = agent_request.client, agent_request.call
         try:
-            return _Upstream(client, await client.send(request, stream=True))
-        except httpx.HTTPError as exc:
+            response = await client.send(agent_request.request, stream=True)
+        except httpx.HTTPError:
             await client.aclose()
-            # The alias only: the agent's url can carry credentials.
-            logger.warning('A2A agent %s unreachable: %r', agent.alias, exc)
-            return None
+            raise
+        upstream = _Upstream(client, response)
+        set_a2a_attributes(upstream_status=response.status_code)
+        if _is_sse(response):
+
+            async def on_event(data: str) -> None:
+                try:
+                    await agent_request.record(json.loads(data))
+                except Exception:
+                    # A bad event or a store failure must not cut the stream.
+                    logger.exception(
+                        'Failed to record an SSE event from %s', call.agent
+                    )
+
+            call.streamed()
+            return self._relay(upstream, agent_request.request_id, call, on_event)
+
+        try:
+            raw = await response.aread()
+        finally:
+            await upstream.close()
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = None  # not JSON-RPC: relayed untouched
+        await agent_request.record(payload)
+        return _Answer(response, payload)
+
+    @staticmethod
+    def _record_outcome(call: A2aCall) -> None:
+        """Record on the current span, the request's, how the call ended."""
+        set_a2a_attributes(
+            task_id=call.task_id or None,
+            context_id=call.context_id or None,
+            state=call.state or None,
+            denied=call.denied or None,
+            error_code=call.error_code or None,
+        )
+        if call.error:
+            record_error(call.error)
+
+    @classmethod
+    async def _then_record_outcome(
+        cls, body: AsyncIterable[Content], call: A2aCall
+    ) -> AsyncGenerator[Content]:
+        """Relay ``body``, then record how the call ended on the request's
+        span.
+
+        The agent call's span is the current one while its stream is read:
+        it is the request's again once the stream is over.
+        """
+        async for chunk in body:
+            yield chunk
+        cls._record_outcome(call)
 
     @staticmethod
     def _relay(
@@ -385,8 +474,8 @@ class A2aService:
             except httpx.HTTPError as exc:
                 logger.warning('A2A agent %s stream broke: %r', agent_alias, exc)
                 record_error(exc)
-                call.failed(jsonrpc.INTERNAL_ERROR)
                 message = f"Upstream agent '{agent_alias}' stream interrupted"
+                call.failed(jsonrpc.INTERNAL_ERROR, message)
                 yield _sse_error_frame(request_id, message)
             finally:
                 await upstream.close()

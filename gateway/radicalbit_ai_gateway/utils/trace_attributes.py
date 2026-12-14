@@ -117,12 +117,16 @@ def set_a2a_attributes(
     state: str | None = None,
     hops: int | None = None,
     denied: str | None = None,
+    error_code: str | None = None,
+    upstream_status: int | None = None,
 ) -> None:
     """Record A2A-specific attributes on the current trace.
 
     ``task_id`` is the task the request named, or the one the agent answered
     with. ``denied`` names the gateway-side check that refused the request
-    (e.g. ``'hop_limit'``).
+    (e.g. ``'hop_limit'``). ``error_code`` is the code of the JSON-RPC error
+    the call was answered with, by the gateway or the agent.
+    ``upstream_status`` is the HTTP status the agent answered with.
     """
     properties = {
         'rb.gateway.a2a_method': method,
@@ -132,6 +136,10 @@ def set_a2a_attributes(
         'rb.gateway.a2a_state': state,
         'rb.gateway.a2a_hops': str(hops) if hops is not None else None,
         'rb.gateway.a2a_denied': denied,
+        'rb.gateway.a2a_error_code': error_code,
+        'rb.gateway.a2a_upstream_status': str(upstream_status)
+        if upstream_status is not None
+        else None,
     }
     properties = {k: v for k, v in properties.items() if v is not None}
     if properties:
