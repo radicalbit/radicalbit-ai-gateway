@@ -11,6 +11,7 @@ import Dashboard from './dashboard';
 import Filters from './filters';
 import ProjectFilter from './project-filter';
 import Requests from './requests';
+import Tasks from './tasks';
 import './_styles.less';
 
 const PERSISTED_KEYS = ['routes', 'requestType', 'preset', 'from', 'to'];
@@ -25,6 +26,10 @@ const TRACING_LIST_TABS = {
     key: 'requests',
     label: 'Requests',
   },
+  tasks: {
+    key: 'tasks',
+    label: 'A2A Tasks',
+  },
 };
 
 const TAB_KEYS = Object.keys(TRACING_LIST_TABS);
@@ -37,6 +42,10 @@ const items = [
   {
     key: TRACING_LIST_TABS.requests.key,
     label: TRACING_LIST_TABS.requests.label,
+  },
+  {
+    key: TRACING_LIST_TABS.tasks.key,
+    label: TRACING_LIST_TABS.tasks.label,
   },
 ];
 
@@ -85,6 +94,20 @@ function ProjectSelected() {
   };
 
   useStickyFiltersSize(containerRef, filtersRef);
+
+  if (activeKey === TRACING_LIST_TABS.tasks.key) {
+    return (
+      <div className="flex flex-col" ref={containerRef}>
+        <div className="c-observability__filters flex flex-col gap-5" ref={filtersRef}>
+          <Tabs activeKey={activeKey} items={items} onChange={handleOnChange} />
+
+          <Filters />
+        </div>
+
+        <Tasks />
+      </div>
+    );
+  }
 
   if (activeKey === TRACING_LIST_TABS.requests.key) {
     return (

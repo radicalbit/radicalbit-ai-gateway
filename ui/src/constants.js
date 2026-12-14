@@ -9,7 +9,6 @@ const startPage = 1;
 const DEFAULT_POLLING_INTERVAL = 2000;
 
 const PathsEnum = {
-  AGENTS: 'agents',
   ALERTS: 'alerts',
   CONFIG: 'config',
   CONFIGURATIONS: 'configs',

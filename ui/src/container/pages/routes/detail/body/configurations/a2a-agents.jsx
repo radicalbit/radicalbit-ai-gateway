@@ -1,57 +1,70 @@
 import Lucide from '@Components/lucide';
-import { useGetA2aAgentsVertical } from '@State/a2a/vertical-hooks';
+import { useGetA2aAgentsQuery } from '@State/a2a/api';
+import { useGetRouteByNameWithRange } from '@Src/store/state/routes/vertical-hooks';
 import {
   Board, Button, Pin, SectionTitle, Skeleton, Tag, Void,
 } from '@radicalbit/radicalbit-design-system';
 import { Bot, TriangleAlert } from 'lucide-react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { routeA2aAgentAliases, routeA2aAgents, routeA2aMaxHops } from '../../../helpers';
 
-function Catalog() {
-  const { data = [], isError, isLoading, isFetching, refetch } = useGetA2aAgentsVertical({ refetchOnMountOrArgChange: true });
+function A2aAgents() {
+  const { name } = useParams();
+  const [searchParams] = useSearchParams();
+  const projectUuid = searchParams.get('projectUuid') || null;
 
+  const { data: route } = useGetRouteByNameWithRange(name);
+  const aliases = routeA2aAgentAliases(route?.configuration);
+  const maxHops = routeA2aMaxHops(route?.configuration);
+
+  // The catalog reads every agent card: fetched only when this section is opened.
+  const { data, isError, isLoading, isFetching, refetch } = useGetA2aAgentsQuery(
+    { projectUuid },
+    { skip: !projectUuid, refetchOnMountOrArgChange: true },
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <MaxHops configured={route?.configuration?.a2aMaxHops} maxHops={maxHops} />
+
+      <Agents
+        agents={routeA2aAgents(data, name, aliases)}
+        isError={isError}
+        isFetching={isFetching}
+        isLoading={isLoading}
+        refetch={refetch}
+      />
+    </div>
+  );
+}
+
+function MaxHops({ configured, maxHops }) {
+  return (
+    <div className="flex items-center gap-2">
+      <strong>Max hops</strong>
+
+      <Tag type="secondary-outlined-light">{maxHops}</Tag>
+
+      {(configured === null || configured === undefined) && <span className="text-xs opacity-70">default</span>}
+    </div>
+  );
+}
+
+function Agents({ agents, isError, isFetching, isLoading, refetch }) {
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-4 p-4">
-        <Skeleton active paragraph={{ rows: 3 }} />
-
-        <Skeleton active paragraph={{ rows: 3 }} />
-      </div>
-    );
+    return <Skeleton active paragraph={{ rows: 3 }} />;
   }
 
   if (isError) {
     return <IsError isFetching={isFetching} refetch={refetch} />;
   }
 
-  const routes = data.filter(({ agents = [] }) => agents.length > 0);
-
-  if (routes.length === 0) {
-    return <IsEmpty />;
-  }
-
   return (
-    <div className="flex flex-col gap-4 p-4">
-      {routes.map(({ routeName, agents }) => (
-        <RouteAgents key={routeName} agents={agents} routeName={routeName} />
+    <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(20rem,1fr))]">
+      {agents.map((agent) => (
+        <AgentCard key={agent.alias} agent={agent} />
       ))}
     </div>
-  );
-}
-
-function RouteAgents({ routeName, agents }) {
-  const count = agents.length === 1 ? '1 agent' : `${agents.length} agents`;
-
-  return (
-    <Board
-      header={<SectionTitle modifier="pl-4" size="medium" subtitle={count} title={routeName} />}
-      main={(
-        <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(20rem,1fr))]">
-          {agents.map((agent) => (
-            <AgentCard key={agent.alias} agent={agent} />
-          ))}
-        </div>
-      )}
-      width="100%"
-    />
   );
 }
 
@@ -95,6 +108,11 @@ function AgentCard({ agent }) {
 }
 
 function Reachability({ reachable }) {
+  // null: the catalog does not list the agent
+  if (reachable === null || reachable === undefined) {
+    return false;
+  }
+
   if (reachable) {
     return (
       <span aria-label="Reachable" className="flex items-center gap-1 text-xs" role="img">
@@ -134,43 +152,19 @@ function Skills({ skills }) {
 
 function IsError({ isFetching, refetch }) {
   return (
-    <div className="p-4">
-      <Board
-        main={(
-          <Void
-            actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
-            description={(
-              <>
-                This might be temporary
-                <br />
-                please retry later
-              </>
-            )}
-            image={<Lucide icon={TriangleAlert} />}
-            title="Unable to load the agent catalog"
-          />
-        )}
-        width="100%"
-      />
-    </div>
+    <Void
+      actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
+      description={(
+        <>
+          This might be temporary
+          <br />
+          please retry later
+        </>
+      )}
+      image={<Lucide icon={TriangleAlert} />}
+      title="Unable to load the agent catalog"
+    />
   );
 }
 
-function IsEmpty() {
-  return (
-    <div className="p-4">
-      <Board
-        main={(
-          <Void
-            description="No route of the served configuration exposes A2A agents. Add a2a_agents to a route to see them here."
-            image={<Lucide icon={Bot} />}
-            title="No agents"
-          />
-        )}
-        width="100%"
-      />
-    </div>
-  );
-}
-
-export default Catalog;
+export default A2aAgents;

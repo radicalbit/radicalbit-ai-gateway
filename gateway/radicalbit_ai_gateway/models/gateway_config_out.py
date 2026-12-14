@@ -405,8 +405,9 @@ class GatewayRouteConfigOut(BaseModel):
     plugins: RoutePlugins = None
     mcp_servers: list[AnyMcpServerOut] | None
     responses: RouteResponses = None
-    a2a_agents: list[str] | None = None
-    a2a_max_hops: int | None = None
+    # Explicit aliases: to_camel would give a2AAgents.
+    a2a_agents: list[str] | None = Field(default=None, alias='a2aAgents')
+    a2a_max_hops: int | None = Field(default=None, alias='a2aMaxHops')
     used_models: UsedModelsOut | None = None
 
     model_config = ConfigDict(

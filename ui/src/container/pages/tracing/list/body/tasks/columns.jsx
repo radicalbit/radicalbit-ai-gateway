@@ -2,9 +2,9 @@ import { CredentialLink, GroupLink } from '@Container/pages/tracing/list/body/re
 import { DATE_FORMAT } from '@Src/constants';
 import { formatInt, formatText } from '@Src/helpers/column-formatters';
 import { RelativeDateTime } from '@radicalbit/radicalbit-design-system';
-import TaskId from '../../../components/task-id';
-import TaskStateTag from '../../../components/task-state-tag';
-import { toMillis } from '../../../helpers';
+import { toMillis } from './helpers';
+import TaskId from './task-id';
+import TaskStateTag from './task-state-tag';
 
 function Owner({ ownerKeyName, ownerGroupName, ownerGroupUuid }) {
   return (

@@ -2,6 +2,7 @@ import TableRowLink from '@Components/table-row-link';
 import dateFormatter from '@Helpers/date-formatter';
 import { PathsEnum } from '@Src/constants';
 import { Truncate } from '@radicalbit/radicalbit-design-system';
+import Agents from './agents';
 import Caching from './caching';
 import Errors from './errors';
 import Fallbacks from './fallbacks';
@@ -52,6 +53,14 @@ const columns = [
     width: '100px',
     key: 'configuration.chatModels',
     render: (_, { configuration }) => <Models configuration={configuration} />,
+  },
+  {
+    title: 'Agents',
+    dataIndex: 'configuration.a2aAgents',
+    align: 'center',
+    width: '100px',
+    key: 'configuration.a2aAgents',
+    render: (_, { configuration }) => <Agents configuration={configuration} />,
   },
   {
     title: '',

@@ -1,5 +1,3 @@
-import { PathsEnum } from '@Src/constants';
-
 // A2A task states as the gateway stores them (`TASK_STATE_*`), in lifecycle order.
 const TASK_STATES = [
   { value: 'TASK_STATE_SUBMITTED', key: 'submitted', label: 'Submitted' },
@@ -147,10 +145,6 @@ const taskTimelineItems = (events = []) => events
     };
   });
 
-const routeFilterOptions = (catalog = []) => catalog
-  .filter(({ agents = [] }) => agents.length > 0)
-  .map(({ routeName }) => ({ label: routeName, value: routeName }));
-
 // The agents of the selected routes (all routes when none is selected), each alias once.
 const agentFilterOptions = (catalog = [], selectedRoutes = []) => {
   const aliases = catalog
@@ -162,13 +156,34 @@ const agentFilterOptions = (catalog = [], selectedRoutes = []) => {
     .map((alias) => ({ label: alias, value: alias }));
 };
 
-const taskDetailUrl = ({ routeName, agentAlias, taskId }, search = '') => (
-  `/${PathsEnum.AGENTS}/tasks/${encodeURIComponent(routeName)}/${encodeURIComponent(agentAlias)}/${encodeURIComponent(taskId)}${search}`
-);
+// The `task` query param names a task by route, agent and task id, each URI-encoded so that `/` can join them.
+const taskSelectionParam = ({ routeName, agentAlias, taskId }) => [routeName, agentAlias, taskId]
+  .map(encodeURIComponent)
+  .join('/');
 
-const isSelectedTask = (task, params) => task.routeName === params.route
-  && task.agentAlias === params.agent
-  && task.taskId === params.taskId;
+const parseTaskSelectionParam = (value) => {
+  const parts = value ? value.split('/') : [];
+
+  if (parts.length !== 3 || parts.some((part) => !part)) {
+    return null;
+  }
+
+  try {
+    const [routeName, agentAlias, taskId] = parts.map(decodeURIComponent);
+
+    return { routeName, agentAlias, taskId };
+  } catch {
+    return null;
+  }
+};
+
+// The task named in the URL, else the first task of the page (as the Requests tab selects its first request).
+const selectedTask = (items = [], value = null) => parseTaskSelectionParam(value) ?? items[0] ?? null;
+
+const isSelectedTask = (task, selected) => !!selected
+  && task.routeName === selected.routeName
+  && task.agentAlias === selected.agentAlias
+  && task.taskId === selected.taskId;
 
 const taskRowKey = ({ routeName, agentAlias, taskId }) => `${routeName}/${agentAlias}/${taskId}`;
 
@@ -176,12 +191,13 @@ export {
   agentFilterOptions,
   isSelectedTask,
   normalizeTaskState,
+  parseTaskSelectionParam,
   refusalLabel,
-  routeFilterOptions,
+  selectedTask,
   shortTaskId,
   TASK_STATE_OPTIONS,
-  taskDetailUrl,
   taskRowKey,
+  taskSelectionParam,
   taskStateColor,
   taskStateLabel,
   taskStateTagProps,

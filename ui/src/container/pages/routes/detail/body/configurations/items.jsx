@@ -5,9 +5,10 @@ import { useGetRouteByNameWithRange } from '@Src/store/state/routes/vertical-hoo
 import { Json } from '@radicalbit/radicalbit-design-system';
 import isEmpty from 'lodash/isEmpty';
 import {
-  Bot, CircleCheck, CornerDownRight, Hourglass, Plug, Route, Shield, TableColumnsSplit, Timer,
+  Bot, CircleCheck, CornerDownRight, Hourglass, Network, Plug, Route, Shield, TableColumnsSplit, Timer,
 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
+import { routeA2aAgentAliases } from '../../../helpers';
 
 // *** Models ***
 export function useGetModelItem() {
@@ -485,4 +486,38 @@ export function McpServers() {
   const mcpServers = data?.configuration?.mcpServers;
 
   return <Json data={mcpServers} />;
+}
+
+// *** A2A Agents ***
+export function useGetA2aAgentsItem() {
+  const { name } = useParams();
+
+  const { data } = useGetRouteByNameWithRange(name);
+  const a2aAgents = routeA2aAgentAliases(data?.configuration);
+
+  if (isEmpty(a2aAgents)) {
+    return {
+      collapsible: 'disabled',
+      showArrow: false,
+      label: (
+        <InfoPopover content="Configure this section into your configuration file" placement="top">
+          <div className="flex justify-start items-center gap-4">
+            <IconBadge aria-label="A2A Agents" disabled type="secondary-light"><Lucide icon={Network} /></IconBadge>
+
+            <div>A2A Agents</div>
+          </div>
+        </InfoPopover>
+      ),
+    };
+  }
+
+  return {
+    label: (
+      <div className="flex justify-start items-center gap-4">
+        <IconBadge aria-label="A2A Agents" type="text"><Lucide icon={Network} /></IconBadge>
+
+        <div>A2A Agents</div>
+      </div>
+    ),
+  };
 }

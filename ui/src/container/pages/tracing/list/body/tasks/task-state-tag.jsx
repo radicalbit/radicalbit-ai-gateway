@@ -1,5 +1,5 @@
 import { Tag } from '@radicalbit/radicalbit-design-system';
-import { taskStateLabel, taskStateTagProps } from '../helpers';
+import { taskStateLabel, taskStateTagProps } from './helpers';
 
 function TaskStateTag({ state }) {
   if (!state) {

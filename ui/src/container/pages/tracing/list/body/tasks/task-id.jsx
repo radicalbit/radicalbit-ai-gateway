@@ -1,7 +1,7 @@
 import Lucide from '@Components/lucide';
 import { CopyToClipboard } from '@radicalbit/radicalbit-design-system';
 import { Copy } from 'lucide-react';
-import { shortTaskId } from '../helpers';
+import { shortTaskId } from './helpers';
 
 // The short task id; a click copies the whole id without opening the row.
 function TaskId({ taskId }) {

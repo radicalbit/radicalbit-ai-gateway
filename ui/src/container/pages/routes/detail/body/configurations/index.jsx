@@ -8,6 +8,7 @@ import {
   Void,
 } from '@radicalbit/radicalbit-design-system';
 import { useParams } from 'react-router-dom';
+import A2aAgents from './a2a-agents';
 import {
   AdvancedRouting,
   Cache,
@@ -18,6 +19,7 @@ import {
   Models,
   RateLimiting,
   TokenLimit,
+  useGetA2aAgentsItem,
   useGetAdvancedRoutingItem,
   useGetCacheItem,
   useGetDurationLimitingItem,
@@ -41,6 +43,7 @@ function Configurations() {
   const cacheItem = useGetCacheItem();
   const advancedRoutingItem = useGetAdvancedRoutingItem();
   const mcpServersItem = useGetMcpServersItem();
+  const a2aAgentsItem = useGetA2aAgentsItem();
 
   const { isLoading, isError, isSuccess, refetch } = useGetRouteByNameWithRange(name);
 
@@ -76,6 +79,11 @@ function Configurations() {
       key: 4,
       children: <McpServers />,
       ...mcpServersItem,
+    },
+    {
+      key: 5,
+      children: <A2aAgents />,
+      ...a2aAgentsItem,
     },
   ];
 

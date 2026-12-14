@@ -2,7 +2,7 @@ import Lucide from '@Components/lucide';
 import { PathsEnum } from '@Src/constants';
 import { Button } from '@radicalbit/radicalbit-design-system';
 import {
-  Bot, FolderOpen, Gauge, Key, Lock, Route, Settings2, Signpost, Users,
+  FolderOpen, Gauge, Key, Lock, Route, Settings2, Signpost, Users,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
@@ -79,14 +79,6 @@ const observability = (hasLeftColumnCollapsed) => ({
   link: getLink(PathsEnum.OBSERVABILITY, 'Observability'),
 });
 
-const agents = (hasLeftColumnCollapsed) => ({
-  position: 10,
-  title: hasLeftColumnCollapsed ? <CollapsedTitle>Agents</CollapsedTitle> : 'Agents',
-  icon: <Lucide icon={Bot} size="md" />,
-  key: PathsEnum.AGENTS,
-  link: getLink(PathsEnum.AGENTS, 'Agents'),
-});
-
 const groups = (hasLeftColumnCollapsed) => ({
   position: 13,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '7', shape: 'circle' }] }}>Groups</CollapsedTitle> : 'Groups',
@@ -122,7 +114,6 @@ const allRoutes = (hasLeftColumnCollapsed) => [
     routes(hasLeftColumnCollapsed),
     usage(hasLeftColumnCollapsed),
     observability(hasLeftColumnCollapsed),
-    agents(hasLeftColumnCollapsed),
   ]),
   divider('separator2', 11),
   group('manage-header', 'Manage', 12, hasLeftColumnCollapsed, [

@@ -3,10 +3,11 @@ import {
   agentFilterOptions,
   isSelectedTask,
   normalizeTaskState,
+  parseTaskSelectionParam,
   refusalLabel,
-  routeFilterOptions,
+  selectedTask,
   shortTaskId,
-  taskDetailUrl,
+  taskSelectionParam,
   taskStateColor,
   taskStateLabel,
   taskStateTagProps,
@@ -191,12 +192,6 @@ const CATALOG = [
   { routeName: 'chat', agents: [] },
 ];
 
-describe('routeFilterOptions', () => {
-  it('offers only the routes that expose agents', () => {
-    expect(routeFilterOptions(CATALOG).map(({ value }) => value)).toEqual(['support', 'billing']);
-  });
-});
-
 describe('agentFilterOptions', () => {
   it('offers every agent once, sorted, when no route is selected', () => {
     expect(agentFilterOptions(CATALOG).map(({ value }) => value)).toEqual(['auditor', 'researcher', 'writer']);
@@ -207,18 +202,49 @@ describe('agentFilterOptions', () => {
   });
 });
 
-describe('taskDetailUrl', () => {
-  it('points at the task in the right column, keeping the filters', () => {
-    expect(taskDetailUrl({ routeName: 'support', agentAlias: 'researcher', taskId: 'a/b' }, '?projectUuid=p1'))
-      .toBe('/agents/tasks/support/researcher/a%2Fb?projectUuid=p1');
+const TASK = { routeName: 'support', agentAlias: 'researcher', taskId: 'a/b' };
+
+describe('taskSelectionParam', () => {
+  it('names the task by route, agent and id, keeping a slash of the id apart', () => {
+    expect(taskSelectionParam(TASK)).toBe('support/researcher/a%2Fb');
+  });
+
+  it('reads back as the same task', () => {
+    expect(parseTaskSelectionParam(taskSelectionParam(TASK))).toEqual(TASK);
+  });
+});
+
+describe('parseTaskSelectionParam', () => {
+  it.each([null, '', 'support/researcher', 'support//t1', 'a/b/c/d', 'support/researcher/%E0%A4%A'])('has no task for %j', (value) => {
+    expect(parseTaskSelectionParam(value)).toBeNull();
+  });
+});
+
+describe('selectedTask', () => {
+  const items = [
+    { routeName: 'support', agentAlias: 'writer', taskId: 't1' },
+    { routeName: 'support', agentAlias: 'researcher', taskId: 't2' },
+  ];
+
+  it('picks the task named in the URL, even off the page', () => {
+    expect(selectedTask(items, 'billing/auditor/t9')).toEqual({ routeName: 'billing', agentAlias: 'auditor', taskId: 't9' });
+  });
+
+  it('falls back to the first task of the page', () => {
+    expect(selectedTask(items, null)).toBe(items[0]);
+  });
+
+  it('has no task on an empty page', () => {
+    expect(selectedTask([], null)).toBeNull();
   });
 });
 
 describe('isSelectedTask', () => {
-  it('matches the task named in the URL', () => {
+  it('matches the selected task', () => {
     const task = { routeName: 'support', agentAlias: 'researcher', taskId: 't1' };
 
-    expect(isSelectedTask(task, { route: 'support', agent: 'researcher', taskId: 't1' })).toBe(true);
-    expect(isSelectedTask(task, { route: 'billing', agent: 'researcher', taskId: 't1' })).toBe(false);
+    expect(isSelectedTask(task, { routeName: 'support', agentAlias: 'researcher', taskId: 't1' })).toBe(true);
+    expect(isSelectedTask(task, { routeName: 'billing', agentAlias: 'researcher', taskId: 't1' })).toBe(false);
+    expect(isSelectedTask(task, null)).toBe(false);
   });
 });

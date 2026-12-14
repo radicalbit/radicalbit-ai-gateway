@@ -1,26 +1,36 @@
 import HtmlAnchor from '@Components/html-anchor';
 import Lucide from '@Components/lucide';
 import useModals, { modals } from '@Hooks/use-modals';
-import { DATE_FORMAT, PathsEnum } from '@Src/constants';
-import dateFormatter from '@Src/helpers/date-formatter';
+import { DATE_FORMAT } from '@Src/constants';
 import { formatInt } from '@Src/helpers/column-formatters';
+import dateFormatter from '@Src/helpers/date-formatter';
 import formatCost from '@Src/helpers/format-cost';
-import { useGetA2aTaskVertical } from '@State/a2a/vertical-hooks';
+import { A2A_SEARCH_PARAMS, useGetA2aTaskVertical, useGetA2aTasksVertical } from '@State/a2a/vertical-hooks';
 import {
-  Board, Button, NewHeader, RelativeDateTime, SectionTitle, Skeleton, Tag, TextWithBold, Timeline, Void,
+  Board, Button, CopyToClipboard, NewHeader, RelativeDateTime, SectionTitle, Skeleton, Spin, Tag, TextWithBold, Timeline, Void,
 } from '@radicalbit/radicalbit-design-system';
 import { TriangleAlert } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { taskTimelineItems, toMillis } from '../../helpers';
+import { useSearchParams } from 'react-router-dom';
+import { CredentialLink, GroupLink } from '../requests/entity-links';
+import { selectedTask, shortTaskId, taskTimelineItems, toMillis } from './helpers';
+import TaskStateTag from './task-state-tag';
 
 const TIME_FORMAT = 'HH:mm:ss';
 
-function AgentTaskDetail() {
-  const {
-    data, error, isError, isFetching, isLoading, refetch,
-  } = useGetA2aTaskVertical();
+function TaskPanel() {
+  const [searchParams] = useSearchParams();
 
-  if (isLoading) {
+  const { data: tasksData } = useGetA2aTasksVertical();
+  const task = selectedTask(tasksData?.items, searchParams.get(A2A_SEARCH_PARAMS.task));
+
+  const {
+    currentData, data, error, isError, isFetching, isSuccess, refetch,
+  } = useGetA2aTaskVertical(task);
+
+  const isFirstLoad = isFetching && !data;
+  const isSwitching = isFetching && !currentData && !!data;
+
+  if (isFirstLoad) {
     return <IsLoading />;
   }
 
@@ -28,18 +38,61 @@ function AgentTaskDetail() {
     return <IsError error={error} isFetching={isFetching} refetch={refetch} />;
   }
 
-  if (!data?.task) {
+  if (isSwitching && data.task) {
+    return (
+      <Spin spinning>
+        <TaskDetail detail={data} />
+      </Spin>
+    );
+  }
+
+  if (!isSuccess || !currentData?.task) {
     return false;
   }
 
+  return <TaskDetail detail={currentData} />;
+}
+
+function TaskDetail({ detail }) {
   return (
-    <div className="flex flex-col gap-4">
-      <Summary task={data.task} />
+    <section aria-label="Selected task" className="flex flex-col gap-4">
+      <Header task={detail.task} />
 
-      <LlmCost llm={data.llm} />
+      <Summary task={detail.task} />
 
-      <TaskTimeline events={data.events} />
-    </div>
+      <LlmCost llm={detail.llm} />
+
+      <TaskTimeline events={detail.events} />
+    </section>
+  );
+}
+
+function Header({ task }) {
+  const {
+    agentAlias, ownerGroupName, ownerGroupUuid, ownerKeyName, routeName, state, taskId,
+  } = task;
+
+  return (
+    <NewHeader
+      padding="none"
+      title={(
+        <SectionTitle
+          icon={<CopyToClipboard link={taskId} tooltip={{ mouseEnterDelay: 0 }} />}
+          level={2}
+          subtitle={(
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Created by" textProps={{ type: 'secondary' }} />
+
+              <TextWithBold bold={<GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />} size="small" text="Group" textProps={{ type: 'secondary' }} />
+
+              <TextWithBold bold={routeName} size="small" text="Route" textProps={{ type: 'secondary' }} />
+            </div>
+          )}
+          title={`${agentAlias} · ${shortTaskId(taskId)}`}
+          titleSuffix={<TaskStateTag state={state} />}
+        />
+      )}
+    />
   );
 }
 
@@ -143,7 +196,7 @@ function Step({ fields, refused, requestUuid, title }) {
   );
 }
 
-// Opens the request detail and its trace, as Observability → Requests does.
+// Opens the request detail and its trace, as the Requests tab does.
 function RequestLink({ requestUuid }) {
   const { showModal } = useModals();
 
@@ -160,34 +213,27 @@ function RequestLink({ requestUuid }) {
 
 function IsLoading() {
   return (
-    <div className="flex flex-col gap-4">
+    <section aria-busy aria-label="Selected task" className="flex flex-col gap-4">
       <Skeleton active paragraph={{ rows: 2 }} />
 
       <Skeleton active paragraph={{ rows: 5 }} />
-    </div>
+    </section>
   );
 }
 
 function IsError({ error, isFetching, refetch }) {
-  const navigate = useNavigate();
-
-  const handleOnBack = () => {
-    const { search } = window.location;
-    navigate(`/${PathsEnum.AGENTS}${search}`);
-  };
-
   if (error?.status === 404) {
     return (
       <Board
         main={(
           <Void
-            actions={<Button onClick={handleOnBack}>Back</Button>}
             description="The task does not exist in this project"
             image={<Lucide icon={TriangleAlert} />}
+            size="small"
             title="Task not found"
           />
         )}
-        type="secondary"
+        width="100%"
       />
     );
   }
@@ -196,26 +242,16 @@ function IsError({ error, isFetching, refetch }) {
     <Board
       main={(
         <Void
-          actions={(
-            <>
-              <Button onClick={handleOnBack}>Back</Button>
-
-              <Button loading={isFetching} onClick={refetch}>Retry</Button>
-            </>
-          )}
-          description={(
-            <>
-              This might be temporary
-              <br />
-              please retry later
-            </>
-          )}
+          actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
+          description="This might be temporary, please retry later"
           image={<Lucide icon={TriangleAlert} />}
+          size="small"
           title="Unable to load the task"
         />
       )}
+      width="100%"
     />
   );
 }
 
-export default AgentTaskDetail;
+export default TaskPanel;

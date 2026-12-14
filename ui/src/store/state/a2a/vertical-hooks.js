@@ -1,14 +1,15 @@
 import { A2A_TASKS_POLLING_INTERVAL, a2aTasksPageSize } from '@Src/constants';
 import { useGetA2aAgentsQuery, useGetA2aTaskQuery, useGetA2aTasksQuery } from '@State/a2a/api';
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 
+// The A2A Tasks tab of Observability: `routes` is the Observability routes filter, `task` the selected task.
 const A2A_SEARCH_PARAMS = {
-  tab: 'agentsTab',
   routes: 'routes',
-  agent: 'agent',
-  state: 'state',
-  page: 'agentsTasksPage',
+  agent: 'taskAgent',
+  state: 'taskState',
+  page: 'tasks-page',
+  task: 'task',
 };
 
 const useA2aTaskFilters = () => {
@@ -55,10 +56,11 @@ const useGetA2aTasksVertical = (options) => {
   }, { skip: !projectUuid, ...options });
 };
 
-const useGetA2aTaskVertical = (options) => {
+// `task` is the selected task: its `routeName`, `agentAlias` and `taskId`.
+const useGetA2aTaskVertical = (task, options) => {
   const [searchParams] = useSearchParams();
   const projectUuid = searchParams.get('projectUuid') || null;
-  const { route: routeName, agent: agentAlias, taskId } = useParams();
+  const { routeName, agentAlias, taskId } = task ?? {};
 
   return usePollingWhileHealthy(useGetA2aTaskQuery, {
     projectUuid, routeName, agentAlias, taskId,

@@ -11,7 +11,7 @@ function TracingListHeader() {
         title={(
           <SectionTitle
             level={1}
-            subtitle="Inspect individual requests processed by the gateway."
+            subtitle="Inspect individual requests and A2A tasks processed by the gateway."
             title="Observability"
             titlePrefix={<Lucide icon={Route} />}
           />
