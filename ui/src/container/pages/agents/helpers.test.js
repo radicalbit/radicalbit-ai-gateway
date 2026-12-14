@@ -70,7 +70,6 @@ describe('taskStateLabel', () => {
 
 describe('refusalLabel', () => {
   it.each([
-    ['not_owned', 'Refused — not the task owner'],
     ['hop_limit', 'Refused — hop limit'],
     ['unauthenticated', 'Refused — unauthenticated'],
     ['not_member', 'Refused — not a member of the route groups'],
@@ -150,15 +149,15 @@ describe('taskTimelineItems', () => {
 
   it('highlights a refusal with its reason', () => {
     const [item] = taskTimelineItems([{
-      ...EVENT, method: 'GetTask', keyName: 'intruder', state: '', denied: 'not_owned',
+      ...EVENT, method: 'GetTask', keyName: 'other', state: '', denied: 'hop_limit',
     }]);
 
-    expect(item.title).toBe('Refused — not the task owner');
+    expect(item.title).toBe('Refused — hop limit');
     expect(item.refused).toBe(true);
     expect(item.tone).toBe('error');
     expect(item.fields).toEqual([
       { name: 'method', value: 'GetTask' },
-      { name: 'caller', value: 'intruder' },
+      { name: 'caller', value: 'other' },
       { name: 'group', value: 'agents' },
       { name: 'hops', value: '1' },
     ]);

@@ -266,7 +266,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
         refused.a2a_context_id = 'ctx-1'
         refused.a2a_state = 'TASK_STATE_WORKING'
         refused.a2a_hops = 2
-        refused.a2a_denied = 'not_owned'
+        refused.a2a_denied = 'hop_limit'
         self.insert([refused])
 
         detail = await self.service.get_request(PROJECT, request_uuid)
@@ -288,7 +288,7 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
             'ctx-1',
             'TASK_STATE_WORKING',
             2,
-            'not_owned',
+            'hop_limit',
         )
         assert event.blocking is False
 

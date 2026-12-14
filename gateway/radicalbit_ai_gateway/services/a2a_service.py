@@ -1,9 +1,11 @@
-"""JSON-RPC proxy to a route's A2A agents: hop limit, task ownership, task
-state, SSE relay, and the A2A_INVOCATION event of every call.
+"""JSON-RPC proxy to a route's A2A agents: hop limit, task state, SSE relay,
+and the A2A_INVOCATION event of every call.
 
-The upstream response is relayed as-is, except ListTasks results, which are
-filtered to the caller's tasks. SSE is relayed chunk by chunk as it arrives; a
-side parser reads the ``data:`` payloads only to record task state.
+There is no task ownership check: any key admitted on the route reaches any
+task of the route's agents. The key that created a task is recorded only.
+
+The upstream response is relayed as-is. SSE is relayed chunk by chunk as it
+arrives; a side parser reads the ``data:`` payloads only to record task state.
 """
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
@@ -36,7 +38,7 @@ from radicalbit_ai_gateway.models.a2a_task import A2aTaskOwner
 from radicalbit_ai_gateway.models.event_payload import A2aInvocationEventPayload
 from radicalbit_ai_gateway.models.event_type import EventType
 from radicalbit_ai_gateway.models.request_identity import RequestIdentity
-from radicalbit_ai_gateway.telemetry.tracing import record_error, task
+from radicalbit_ai_gateway.telemetry.tracing import record_error
 from radicalbit_ai_gateway.utils.app_config import get_app_config
 from radicalbit_ai_gateway.utils.trace_attributes import set_a2a_attributes
 
@@ -68,7 +70,7 @@ class A2aCall:
     caller made up. The REQUEST event still records the refusal.
 
     ``task_id`` is the task the call named, refused or not, else the one the
-    agent answered with: a task's history shows who was refused on it.
+    agent answered with: a task's history shows every call made on it.
     """
 
     identity: RequestIdentity | None
@@ -132,7 +134,9 @@ class _Upstream:
 
 
 class A2aService:
-    """Proxies JSON-RPC requests to A2A agents and records who owns which task."""
+    """Proxies JSON-RPC requests to A2A agents and records which key created
+    which task.
+    """
 
     def __init__(
         self,
@@ -236,21 +240,9 @@ class A2aService:
                 request_id, jsonrpc.HOP_LIMIT_EXCEEDED, message, call, 'hop_limit'
             )
 
-        # Ownership, before anything reaches the agent. Unknown and foreign
-        # tasks answer the same, so a caller cannot probe other callers' ids.
         task_id = jsonrpc.referenced_task_id(method, params)
         if task_id is not None:
             call.task_id = task_id
-            if not await self._owns(
-                project_uuid, route_name, agent.alias, task_id, owner
-            ):
-                return self.reject(
-                    request_id,
-                    jsonrpc.TASK_NOT_FOUND,
-                    'Task not found',
-                    call,
-                    'not_owned',
-                )
             set_a2a_attributes(task_id=task_id)
 
         unreachable = f"Upstream agent '{agent.alias}' unreachable"
@@ -319,11 +311,6 @@ class A2aService:
         except ValueError:
             payload = None  # not JSON-RPC: relayed untouched
         await record(payload)
-        if isinstance(payload, dict) and method == 'ListTasks':
-            if await self._filter_list_tasks(
-                payload, project_uuid, route_name, agent.alias, owner
-            ):
-                raw = json.dumps(payload).encode()
         call.emit()
         return Response(
             content=raw,
@@ -337,7 +324,7 @@ class A2aService:
     async def tasks(
         self, project_uuid: UUID, route_name: str, owner_key_uuid: UUID
     ) -> list[dict[str, Any]]:
-        """Return the tasks a key owns on a route."""
+        """Return the tasks a key created on a route."""
         rows = await self._task_dao.list_by_owner(
             project_uuid, route_name, owner_key_uuid
         )
@@ -353,20 +340,6 @@ class A2aService:
             }
             for row in rows
         ]
-
-    @task(name='a2a_task_ownership')
-    async def _owns(
-        self,
-        project_uuid: UUID,
-        route_name: str,
-        agent_alias: str,
-        task_id: str,
-        owner: A2aTaskOwner,
-    ) -> bool:
-        record = await self._task_dao.get(
-            project_uuid, route_name, agent_alias, task_id
-        )
-        return record is not None and record.owner_key_uuid == owner.key_uuid
 
     async def _send(
         self, agent: A2aAgent, raw_body: bytes, headers: dict[str, str]
@@ -389,31 +362,6 @@ class A2aService:
             # The alias only: the agent's url can carry credentials.
             logger.warning('A2A agent %s unreachable: %r', agent.alias, exc)
             return None
-
-    async def _filter_list_tasks(
-        self,
-        payload: dict[str, Any],
-        project_uuid: UUID,
-        route_name: str,
-        agent_alias: str,
-        owner: A2aTaskOwner,
-    ) -> bool:
-        """Keep only the caller's tasks. Never records them: the agent lists
-        other callers' tasks too.
-        """
-        result = payload.get('result')
-        if not isinstance(result, dict) or not isinstance(result.get('tasks'), list):
-            return False
-        rows = await self._task_dao.list_by_owner(
-            project_uuid, route_name, owner.key_uuid, agent_alias
-        )
-        owned = {row.task_id for row in rows}
-        result['tasks'] = [
-            t for t in result['tasks'] if isinstance(t, dict) and t.get('id') in owned
-        ]
-        if 'totalSize' in result:  # the upstream count would leak other callers' volume
-            result['totalSize'] = len(result['tasks'])
-        return True
 
     @staticmethod
     def _relay(

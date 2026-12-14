@@ -120,10 +120,9 @@ def set_a2a_attributes(
 ) -> None:
     """Record A2A-specific attributes on the current trace.
 
-    ``task_id`` is set only for a task the caller owns or the agent named,
-    never for a client-supplied id that was refused. ``denied`` names the
-    gateway-side check that refused the request (e.g. ``'not_owned'``,
-    ``'hop_limit'``).
+    ``task_id`` is the task the request named, or the one the agent answered
+    with. ``denied`` names the gateway-side check that refused the request
+    (e.g. ``'hop_limit'``).
     """
     properties = {
         'rb.gateway.a2a_method': method,

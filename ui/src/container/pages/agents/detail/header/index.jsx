@@ -62,7 +62,7 @@ function Subtitle({ task }) {
 
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1">
-      <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Owner" textProps={{ type: 'secondary' }} />
+      <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Created by" textProps={{ type: 'secondary' }} />
 
       <TextWithBold bold={<GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />} size="small" text="Group" textProps={{ type: 'secondary' }} />
 

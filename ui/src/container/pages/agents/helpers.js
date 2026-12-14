@@ -70,7 +70,6 @@ const taskStateColor = (state) => STATE_COLORS[normalizeTaskState(state)] ?? 'gr
 const taskStateTagProps = (state) => TAG_PROPS_BY_COLOR[taskStateColor(state)];
 
 const REFUSAL_LABELS = {
-  not_owned: 'Refused — not the task owner',
   hop_limit: 'Refused — hop limit',
   unauthenticated: 'Refused — unauthenticated',
   not_member: 'Refused — not a member of the route groups',

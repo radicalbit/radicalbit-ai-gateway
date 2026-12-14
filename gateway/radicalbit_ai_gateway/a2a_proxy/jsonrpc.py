@@ -18,7 +18,6 @@ from typing import Any
 
 from radicalbit_ai_gateway.models.a2a_task import A2aTaskUpdate
 
-TASK_NOT_FOUND = -32001
 INVALID_REQUEST = -32600
 INTERNAL_ERROR = -32603
 PARSE_ERROR = -32700
@@ -35,8 +34,9 @@ PUSH_CONFIG_METHODS = frozenset(
         'DeleteTaskPushNotificationConfig',
     }
 )
-# The methods whose results describe tasks the caller is entitled to: their
-# tasks are recorded. ListTasks is not one: it lists other callers' tasks too.
+# The methods whose results describe the tasks the call made or named: their
+# tasks are recorded. ListTasks is not one: recording its tasks would make the
+# lister their creator.
 TASK_RESULT_METHODS = SEND_METHODS | TASK_ID_METHODS
 
 RequestId = str | int | None

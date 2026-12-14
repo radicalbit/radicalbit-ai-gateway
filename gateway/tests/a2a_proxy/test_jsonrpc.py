@@ -84,8 +84,8 @@ def test_task_updates(result, expected):
 
 
 def test_error_response():
-    assert jsonrpc.error_response(3, jsonrpc.TASK_NOT_FOUND, 'Task not found') == {
+    assert jsonrpc.error_response(3, jsonrpc.HOP_LIMIT_EXCEEDED, 'Too deep') == {
         'jsonrpc': '2.0',
         'id': 3,
-        'error': {'code': -32001, 'message': 'Task not found'},
+        'error': {'code': -32099, 'message': 'Too deep'},
     }

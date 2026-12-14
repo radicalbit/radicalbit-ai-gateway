@@ -178,7 +178,7 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
         group_name='team',
         state='',
         hops=0,
-        denied='not_owned',
+        denied='hop_limit',
     )
     event._asdict = lambda: dict(vars(event))
     service.event_dao.get_task_events = AsyncMock(return_value=[event])
@@ -202,7 +202,7 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
             'groupName': 'team',
             'state': '',
             'hops': 0,
-            'denied': 'not_owned',
+            'denied': 'hop_limit',
         }
     ]
     assert dumped['llm'] == {

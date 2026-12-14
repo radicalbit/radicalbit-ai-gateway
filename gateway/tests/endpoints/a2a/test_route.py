@@ -59,9 +59,9 @@ def _key(name: str) -> KeyDetails:
     )
 
 
-KEYS = {'key-workflow': _key('workflow'), 'key-intruder': _key('intruder')}
+KEYS = {'key-workflow': _key('workflow'), 'key-other': _key('other')}
 WORKFLOW = {'Authorization': 'Bearer key-workflow', 'A2A-Version': '1.0'}
-INTRUDER = {'Authorization': 'Bearer key-intruder', 'A2A-Version': '1.0'}
+OTHER = {'Authorization': 'Bearer key-other', 'A2A-Version': '1.0'}
 BASE = '/proj/agents/a2a'
 
 CONFIG = {
@@ -556,7 +556,9 @@ async def test_unknown_route_or_agent_is_a_jsonrpc_error(
 # ---------------------------------------------------------------------------
 
 
-async def test_send_message_creates_a_task_owned_by_the_key(gw: Gateway):
+async def test_send_message_records_the_task_under_the_key_that_created_it(
+    gw: Gateway,
+):
     task_id = await gw.create_task()
 
     _, _, upstream_headers = gw.fake.calls[-1]
@@ -576,9 +578,9 @@ async def test_send_message_creates_a_task_owned_by_the_key(gw: Gateway):
     [row] = gw.dao.rows.values()
     assert row.owner_key_uuid == uuid.UUID(KEYS['key-workflow'].api_key_uuid)
     assert row.owner_group_uuid == uuid.UUID(KEYS['key-workflow'].group_uuid)
-    assert await gw.tasks(INTRUDER) == []
+    assert await gw.tasks(OTHER) == []
 
-    # A continuation by the owner goes through and updates the state.
+    # A continuation goes through and updates the state.
     res = await gw.rpc('SendMessage', _send_params(task_id))
     assert res.json()['result']['task']['status']['state'] == 'TASK_STATE_COMPLETED'
     [task] = await gw.tasks()
@@ -590,35 +592,43 @@ async def test_send_message_creates_a_task_owned_by_the_key(gw: Gateway):
     [
         ('GetTask', lambda t: {'id': t}),
         ('CancelTask', lambda t: {'id': t}),
-        ('SubscribeToTask', lambda t: {'id': t}),
         ('SendMessage', _send_params),
-        ('SendStreamingMessage', _send_params),
         ('GetTaskPushNotificationConfig', lambda t: {'taskId': t, 'id': 'cfg'}),
     ],
 )
-async def test_another_keys_task_is_not_found_and_never_reaches_the_agent(
+async def test_any_key_on_the_route_reaches_another_keys_task(
     gw: Gateway, method: str, params: Callable[[str], dict[str, Any]]
 ):
+    """No ownership check: the call is forwarded and answered by the agent,
+    and the task stays recorded under the key that created it.
+    """
     task_id = await gw.create_task()
     calls_before = len(gw.fake.calls)
 
-    res = await gw.rpc(method, params(task_id), INTRUDER, rid=7)
-    assert res.json() == _error(7, -32001, 'Task not found')
-    # The owner's task on another agent is not found either: tasks are per agent.
-    res = await gw.rpc(method, params(task_id), agent='pdf-generator')
-    assert res.json()['error']['code'] == -32001
-    assert len(gw.fake.calls) == calls_before
+    res = await gw.rpc(method, params(task_id), OTHER, rid=7)
+
+    assert res.json()['id'] == 7
+    assert len(gw.fake.calls) == calls_before + 1
+    assert gw.fake.calls[-1][1] == method
+    [row] = gw.dao.rows.values()
+    assert row.owner_key_uuid == uuid.UUID(KEYS['key-workflow'].api_key_uuid)
 
 
-async def test_list_tasks_is_filtered_to_the_callers_tasks(gw: Gateway):
+async def test_list_tasks_is_relayed_as_the_agent_answers_it(gw: Gateway):
     mine = await gw.create_task()
-    await gw.rpc('SendMessage', _send_params(), INTRUDER)
-    assert len(gw.fake.tasks) == 2
+    other = (await gw.rpc('SendMessage', _send_params(), OTHER)).json()
+    others = other['result']['task']['id']
 
-    for _ in range(2):  # listing does not make the caller the owner
-        result = (await gw.rpc('ListTasks', {})).json()['result']
-        assert [t['id'] for t in result['tasks']] == [mine]
-        assert result['totalSize'] == 1  # not the agent's count
+    result = (await gw.rpc('ListTasks', {})).json()['result']
+
+    assert [t['id'] for t in result['tasks']] == [mine, others]
+    assert result['totalSize'] == 2
+    # Listing records nothing: each task stays under the key that created it.
+    owners = {row.task_id: row.owner_key_uuid for row in gw.dao.rows.values()}
+    assert owners == {
+        mine: uuid.UUID(KEYS['key-workflow'].api_key_uuid),
+        others: uuid.UUID(KEYS['key-other'].api_key_uuid),
+    }
 
 
 async def test_hop_header_is_incremented_and_the_limit_enforced(gw: Gateway):
@@ -702,8 +712,6 @@ async def test_sse_is_relayed_in_order_and_the_state_tracked(gw: Gateway):
     assert [(t['id'], t['state']) for t in tasks] == [
         (task_id, 'TASK_STATE_INPUT_REQUIRED')
     ]
-    res = await gw.rpc('GetTask', {'id': task_id}, INTRUDER)
-    assert res.json()['error']['code'] == -32001
 
 
 async def test_a_store_failure_does_not_cut_the_stream(gw: Gateway):
@@ -904,24 +912,24 @@ async def test_a_call_without_a_task_records_none(
     assert (_a2a(event)['task_id'], _a2a(event)['state']) == ('', '')
 
 
-async def test_another_keys_task_records_the_refusal_on_that_task(
+async def test_a_call_on_another_keys_task_is_recorded_under_the_caller(
     gw: Gateway, recorded_events: list[dict[str, Any]]
 ):
     task_id = await gw.create_task()
     recorded_events.clear()
 
-    await gw.rpc('GetTask', {'id': task_id}, INTRUDER)
+    await gw.rpc('GetTask', {'id': task_id}, OTHER)
 
     [event] = _a2a_events(recorded_events)
-    assert event['API_KEY_UUID'] == KEYS['key-intruder'].api_key_uuid
+    assert event['API_KEY_UUID'] == KEYS['key-other'].api_key_uuid
     assert _a2a(event) == {
         'method': 'GetTask',
         'agent': 'indexer',
         'task_id': task_id,
-        'context_id': '',
-        'state': '',
+        'context_id': gw.fake.tasks[task_id]['contextId'],
+        'state': 'TASK_STATE_WORKING',
         'hops': 1,
-        'denied': 'not_owned',
+        'denied': '',
     }
 
 
@@ -1114,7 +1122,13 @@ async def test_a_forwarded_call_is_a_successful_request(
     ('method', 'params', 'rpc', 'error_code'),
     [
         # Refused by the gateway.
-        pytest.param('GetTask', {'id': 'not-mine'}, {}, str(-32001), id='not-owned'),
+        pytest.param(
+            'GetTask',
+            {'id': 't1'},
+            {'headers': {**WORKFLOW, 'X-RB-A2A-Hops': '3'}},
+            str(-32099),
+            id='hop-limit',
+        ),
         pytest.param(
             'SendMessage', _send_params(), {'agent': 'ghost'}, str(-32603), id='down'
         ),

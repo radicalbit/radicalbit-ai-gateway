@@ -48,7 +48,7 @@ const columns = [
     render: (state) => <TaskStateTag state={state} />,
   },
   {
-    title: 'Owner',
+    title: 'Created by',
     dataIndex: 'ownerKeyName',
     align: 'left',
     render: (_, record) => <Owner {...record} />,

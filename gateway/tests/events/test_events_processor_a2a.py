@@ -69,9 +69,9 @@ def test_the_invocation_fields_have_their_own_columns():
 
 
 def test_a_refusal_records_its_reason():
-    row = _emit_and_capture(_payload(a2a_state='', a2a_denied='not_owned'))
+    row = _emit_and_capture(_payload(a2a_state='', a2a_denied='hop_limit'))
 
-    assert row['A2A_DENIED'] == 'not_owned'
+    assert row['A2A_DENIED'] == 'hop_limit'
     assert row['A2A_TASK_ID'] == 'task-1'
 
 

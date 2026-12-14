@@ -109,7 +109,7 @@ class A2aEventDAOTest(DatabaseIntegrationClickhouse):
             [
                 a2a_event(),
                 a2a_event(timestamp=later, denied='hop_limit'),
-                a2a_event(**key_2, denied='not_owned'),
+                a2a_event(**key_2, denied='invalid'),
                 a2a_event(**key_2, route_name='other'),
                 a2a_event(**key_2, event_type='MCP_INVOCATION'),
                 a2a_event(**key_2, project_uuid=PROJECT_B),
@@ -175,7 +175,7 @@ class A2aEventDAOTest(DatabaseIntegrationClickhouse):
             [
                 a2a_event(timestamp=at(2), method='GetTask', state='TASK_STATE_DONE'),
                 a2a_event(timestamp=at(0), state='TASK_STATE_WORKING', hops=1),
-                a2a_event(timestamp=at(1), key=KEY_2, denied='not_owned'),
+                a2a_event(timestamp=at(1), key=KEY_2, denied='invalid'),
                 a2a_event(task_id='t2'),
                 a2a_event(agent='pdf'),
                 a2a_event(route_name='other'),
@@ -188,7 +188,7 @@ class A2aEventDAOTest(DatabaseIntegrationClickhouse):
         )
         assert [(e.method, e.key_uuid, e.state, e.hops, e.denied) for e in events] == [
             ('SendMessage', KEY_1, 'TASK_STATE_WORKING', 1, ''),
-            ('SendMessage', KEY_2, '', 0, 'not_owned'),
+            ('SendMessage', KEY_2, '', 0, 'invalid'),
             ('GetTask', KEY_1, 'TASK_STATE_DONE', 0, ''),
         ]
         assert (events[0].key_name, events[0].group_name) == ('key-one', 'group-one')

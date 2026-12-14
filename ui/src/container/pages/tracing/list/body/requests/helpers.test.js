@@ -297,9 +297,9 @@ describe('requestSteps for A2A invocations', () => {
   });
 
   it('shows a refused invocation with its reason, in the error tone', () => {
-    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, a2aState: '', a2aDenied: 'not_owned' }] });
+    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, a2aState: '', a2aDenied: 'hop_limit' }] });
 
-    expect(step.fields).toContainEqual({ name: 'a2aDenied', value: 'not_owned' });
+    expect(step.fields).toContainEqual({ name: 'a2aDenied', value: 'hop_limit' });
     expect(step.tone).toBe('error');
   });
 });
