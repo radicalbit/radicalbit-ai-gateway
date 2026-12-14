@@ -2,7 +2,7 @@ import Lucide from '@Components/lucide';
 import { useGetA2aAgentsQuery } from '@State/a2a/api';
 import { useGetRouteByNameWithRange } from '@Src/store/state/routes/vertical-hooks';
 import {
-  Board, Button, Pin, SectionTitle, Skeleton, Tag, Void,
+  Board, Button, SectionTitle, Skeleton, Tag, Void,
 } from '@radicalbit/radicalbit-design-system';
 import { Bot, TriangleAlert } from 'lucide-react';
 import { useParams, useSearchParams } from 'react-router-dom';
@@ -69,7 +69,7 @@ function Agents({ agents, isError, isFetching, isLoading, refetch }) {
 }
 
 function AgentCard({ agent }) {
-  const { alias, url, reachable, card } = agent;
+  const { alias, url, card } = agent;
   const name = card?.name || alias;
   const skills = card?.skills ?? [];
 
@@ -81,7 +81,6 @@ function AgentCard({ agent }) {
           subtitle={name !== alias ? alias : undefined}
           title={name}
           titlePrefix={<Lucide icon={Bot} />}
-          titleSuffix={<Reachability reachable={reachable} />}
         />
       )}
       main={(
@@ -104,29 +103,6 @@ function AgentCard({ agent }) {
       size="small"
       type="secondary"
     />
-  );
-}
-
-function Reachability({ reachable }) {
-  // null: the catalog does not list the agent
-  if (reachable === null || reachable === undefined) {
-    return false;
-  }
-
-  if (reachable) {
-    return (
-      <span aria-label="Reachable" className="flex items-center gap-1 text-xs" role="img">
-        <Pin noMargins size="micro" type="filled-success" />
-        reachable
-      </span>
-    );
-  }
-
-  return (
-    <span aria-label="Unreachable" className="flex items-center gap-1 text-xs" role="img">
-      <Pin noMargins size="micro" type="filled-error" />
-      unreachable
-    </span>
   );
 }
 

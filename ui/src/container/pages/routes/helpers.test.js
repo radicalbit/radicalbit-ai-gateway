@@ -46,7 +46,7 @@ describe('routeA2aAgents', () => {
 
   it('keeps an alias the catalog does not list, with no card', () => {
     expect(routeA2aAgents(catalog, 'travel', ['critic'])).toEqual([{
-      alias: 'critic', url: null, reachable: null, card: null,
+      alias: 'critic', url: null, card: null,
     }]);
     expect(routeA2aAgents(undefined, 'travel', ['critic'])[0].card).toBeNull();
   });

@@ -12,6 +12,6 @@ export function routeA2aAgents(catalog, routeName, aliases) {
   const byAlias = new Map(listed.map((agent) => [agent.alias, agent]));
 
   return aliases.map((alias) => byAlias.get(alias) ?? {
-    alias, url: null, reachable: null, card: null,
+    alias, url: null, card: null,
   });
 }
