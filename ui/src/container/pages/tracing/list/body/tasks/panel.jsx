@@ -9,11 +9,11 @@ import { A2A_SEARCH_PARAMS, useGetA2aTaskVertical, useGetA2aTasksTabVertical } f
 import {
   Board, Button, CopyToClipboard, NewHeader, RelativeDateTime, SectionTitle, Skeleton, Spin, Tag, TextWithBold, Timeline, Void,
 } from '@radicalbit/radicalbit-design-system';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { CredentialLink, GroupLink } from '../requests/entity-links';
 import {
-  selectedRefusedCall, selectedTask, shortTaskId, taskTimelineItems, toMillis,
+  inputWaitLabel, selectedRefusedCall, selectedTask, shortTaskId, taskJourneySteps, taskTimelineItems, toMillis,
 } from './helpers';
 import TaskStateTag from './task-state-tag';
 
@@ -71,6 +71,8 @@ function TaskDetail({ detail }) {
       <Header task={detail.task} />
 
       <Summary task={detail.task} />
+
+      <TaskJourney journey={detail.journey} />
 
       <LlmCost llm={detail.llm} />
 
@@ -172,6 +174,47 @@ function When({ timestamp }) {
   }
 
   return <RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} timestamp={ms} withTooltip />;
+}
+
+// The states the gateway saw the task go through, each with how long it lasted, and the time it waited for its caller.
+function TaskJourney({ journey }) {
+  const steps = taskJourneySteps(journey?.states);
+  const waitProps = journey?.inputWaitOngoing ? { type: 'warning' } : undefined;
+
+  return (
+    <Board
+      header={<SectionTitle size="small" subtitle="The states the gateway saw the task go through" title="Journey" />}
+      main={steps.length > 0
+        ? (
+          <div className="flex flex-col gap-3">
+            <TextWithBold bold={inputWaitLabel(journey)} boldProps={waitProps} size="small" text="Waiting for input" textProps={{ type: 'secondary' }} />
+
+            <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+              {steps.map(({ duration, key, state, time }, index) => (
+                <JourneyStep key={key} duration={duration} first={index === 0} state={state} time={time} />
+              ))}
+            </div>
+          </div>
+        )
+        : <Void description="No state change recorded for this task yet." size="small" title="No journey" />}
+      width="100%"
+    />
+  );
+}
+
+// The current state has no duration yet: it shows when it began.
+function JourneyStep({ duration, first, state, time }) {
+  const at = time ? dateFormatter(time, TIME_FORMAT) : '--';
+
+  return (
+    <span className="flex items-center gap-1" title={`Since ${at}`}>
+      {!first && <Lucide icon={ChevronRight} />}
+
+      <TaskStateTag state={state} />
+
+      <span className="color-secondary-01">{duration ?? `since ${at}`}</span>
+    </span>
+  );
 }
 
 // The LLM calls tagged with this task id (X-RB-Tags a2a_task_id), summed by the gateway.

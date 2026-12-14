@@ -193,6 +193,38 @@ class A2aEventDAOTest(DatabaseIntegrationClickhouse):
         ]
         assert (events[0].key_name, events[0].group_name) == ('key-one', 'group-one')
 
+    async def test_task_statuses_are_the_task_state_changes_oldest_first(self):
+        def at(seconds):
+            return BASE_TIME + dt.timedelta(seconds=seconds)
+
+        def status(**kwargs):
+            return a2a_event(event_type='A2A_TASK_STATUS', **kwargs)
+
+        self.insert(
+            [
+                status(timestamp=at(5), state='TASK_STATE_WORKING'),
+                status(timestamp=at(0), state='TASK_STATE_SUBMITTED'),
+                status(timestamp=at(2), state='TASK_STATE_INPUT_REQUIRED'),
+                # Not a state change: the invocation that observed it
+                a2a_event(timestamp=at(1), state='TASK_STATE_INPUT_REQUIRED'),
+                status(task_id='t2', state='TASK_STATE_FAILED'),
+                status(agent='pdf', state='TASK_STATE_FAILED'),
+                status(route_name='other', state='TASK_STATE_FAILED'),
+                status(project_uuid=PROJECT_B, state='TASK_STATE_FAILED'),
+                status(
+                    timestamp=SINCE - dt.timedelta(days=1), state='TASK_STATE_FAILED'
+                ),
+            ]
+        )
+        statuses = await self.dao.get_task_statuses(
+            PROJECT_A, 'agents', 'indexer', 't1', SINCE
+        )
+        assert [(s.timestamp, s.state) for s in statuses] == [
+            (at(0), 'TASK_STATE_SUBMITTED'),
+            (at(2), 'TASK_STATE_INPUT_REQUIRED'),
+            (at(5), 'TASK_STATE_WORKING'),
+        ]
+
     async def test_refused_calls_are_the_refusals_naming_no_task_newest_first(self):
         def at(seconds):
             return BASE_TIME + dt.timedelta(seconds=seconds)

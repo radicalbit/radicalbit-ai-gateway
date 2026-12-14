@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+WORKING_STATE = 'TASK_STATE_WORKING'
+# The states in which a task waits for its caller.
+INPUT_WAIT_STATES = frozenset({'TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_AUTH_REQUIRED'})
+
 
 @dataclass(frozen=True)
 class A2aTaskUpdate:

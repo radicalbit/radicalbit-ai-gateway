@@ -15,6 +15,7 @@ from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
 from radicalbit_ai_gateway.services.a2a_admin_service import (
     TASK_EVENTS_SLACK,
     A2aAdminService,
+    task_journey,
 )
 from radicalbit_ai_gateway.services.a2a_catalog_service import (
     A2aAgentUnreachableError,
@@ -182,6 +183,15 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
     )
     event._asdict = lambda: dict(vars(event))
     service.event_dao.get_task_events = AsyncMock(return_value=[event])
+    service.event_dao.get_task_statuses = AsyncMock(
+        return_value=[
+            SimpleNamespace(timestamp=CREATED, state='TASK_STATE_WORKING'),
+            SimpleNamespace(
+                timestamp=CREATED + dt.timedelta(seconds=5),
+                state='TASK_STATE_COMPLETED',
+            ),
+        ]
+    )
     service.event_dao.get_task_llm_usage = AsyncMock(
         return_value=SimpleNamespace(
             calls=2, input_tokens=110.0, output_tokens=25.0, cost=Decimal('0.36')
@@ -205,6 +215,22 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
             'denied': 'hop_limit',
         }
     ]
+    assert dumped['journey'] == {
+        'states': [
+            {
+                'state': 'TASK_STATE_WORKING',
+                'enteredAt': CREATED,
+                'durationMs': 5000,
+            },
+            {
+                'state': 'TASK_STATE_COMPLETED',
+                'enteredAt': CREATED + dt.timedelta(seconds=5),
+                'durationMs': None,
+            },
+        ],
+        'inputWaitMs': 0,
+        'inputWaitOngoing': False,
+    }
     assert dumped['llm'] == {
         'calls': 2,
         'inputTokens': 110,
@@ -215,8 +241,65 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
     service.event_dao.get_task_events.assert_awaited_once_with(
         PROJECT_UUID, 'agents', 'indexer', 't1', since
     )
+    service.event_dao.get_task_statuses.assert_awaited_once_with(
+        PROJECT_UUID, 'agents', 'indexer', 't1', since
+    )
     service.event_dao.get_task_llm_usage.assert_awaited_once_with(
         PROJECT_UUID, 't1', since
+    )
+
+
+def _at(seconds: int) -> dt.datetime:
+    return CREATED + dt.timedelta(seconds=seconds)
+
+
+def test_journey_states_last_until_the_next_and_waits_are_summed():
+    journey = task_journey(
+        [
+            (_at(0), 'TASK_STATE_SUBMITTED'),
+            (_at(1), 'TASK_STATE_WORKING'),
+            (_at(4), 'TASK_STATE_INPUT_REQUIRED'),
+            (_at(64), 'TASK_STATE_WORKING'),
+            (_at(70), 'TASK_STATE_AUTH_REQUIRED'),
+            (_at(80), 'TASK_STATE_WORKING'),
+            (_at(82), 'TASK_STATE_COMPLETED'),
+        ],
+        now=_at(1000),
+    )
+
+    assert [(s.state, s.entered_at, s.duration_ms) for s in journey.states] == [
+        ('TASK_STATE_SUBMITTED', _at(0), 1000),
+        ('TASK_STATE_WORKING', _at(1), 3000),
+        ('TASK_STATE_INPUT_REQUIRED', _at(4), 60000),
+        ('TASK_STATE_WORKING', _at(64), 6000),
+        ('TASK_STATE_AUTH_REQUIRED', _at(70), 10000),
+        ('TASK_STATE_WORKING', _at(80), 2000),
+        ('TASK_STATE_COMPLETED', _at(82), None),  # current: open-ended
+    ]
+    assert (journey.input_wait_ms, journey.input_wait_ongoing) == (70000, False)
+
+
+def test_a_task_still_waiting_counts_its_wait_up_to_now():
+    journey = task_journey(
+        [
+            (_at(0), 'TASK_STATE_INPUT_REQUIRED'),
+            (_at(30), 'TASK_STATE_WORKING'),
+            (_at(40), 'TASK_STATE_INPUT_REQUIRED'),
+        ],
+        now=_at(100),
+    )
+
+    assert journey.states[-1].duration_ms is None
+    assert (journey.input_wait_ms, journey.input_wait_ongoing) == (90000, True)
+
+
+def test_a_task_without_state_changes_has_an_empty_journey():
+    journey = task_journey([], now=_at(0))
+
+    assert (journey.states, journey.input_wait_ms, journey.input_wait_ongoing) == (
+        [],
+        0,
+        False,
     )
 
 

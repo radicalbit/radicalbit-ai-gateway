@@ -2,6 +2,8 @@ import { A2A_REFUSED_FILTER } from '@State/a2a/helpers';
 import { describe, expect, it } from 'vitest';
 import {
   agentFilterOptions,
+  formatTaskDuration,
+  inputWaitLabel,
   isSelectedTask,
   normalizeTaskState,
   parseTaskSelectionParam,
@@ -10,6 +12,7 @@ import {
   selectedTask,
   shortTaskId,
   TASK_STATE_OPTIONS,
+  taskJourneySteps,
   taskSelectionParam,
   taskStateColor,
   taskStateLabel,
@@ -269,5 +272,56 @@ describe('selectedRefusedCall', () => {
 
   it('selects nothing on an empty page', () => {
     expect(selectedRefusedCall([], 'a')).toBeNull();
+  });
+});
+
+describe('formatTaskDuration', () => {
+  it.each([
+    [null, '--'],
+    [0, '0 ms'],
+    [850, '850 ms'],
+    [42_500, '42s'],
+    [125_000, '2m 5s'],
+    [3_900_000, '1h 5m'],
+    [97_200_000, '1d 3h'],
+  ])('formats %s ms as %s', (ms, label) => {
+    expect(formatTaskDuration(ms)).toBe(label);
+  });
+});
+
+describe('taskJourneySteps', () => {
+  it('gives each closed state its duration and the current one none', () => {
+    const steps = taskJourneySteps([
+      { state: 'TASK_STATE_WORKING', enteredAt: '2026-11-02T14:31:55Z', durationMs: 3000 },
+      { state: 'TASK_STATE_INPUT_REQUIRED', enteredAt: '2026-11-02T14:31:58Z', durationMs: null },
+    ]);
+
+    expect(steps).toEqual([
+      {
+        key: '0-TASK_STATE_WORKING', state: 'TASK_STATE_WORKING', time: Date.parse('2026-11-02T14:31:55Z'), duration: '3s',
+      },
+      {
+        key: '1-TASK_STATE_INPUT_REQUIRED', state: 'TASK_STATE_INPUT_REQUIRED', time: Date.parse('2026-11-02T14:31:58Z'), duration: null,
+      },
+    ]);
+  });
+
+  it('has no step without states', () => {
+    expect(taskJourneySteps()).toEqual([]);
+  });
+});
+
+describe('inputWaitLabel', () => {
+  it('says when the task never waited', () => {
+    expect(inputWaitLabel({ inputWaitMs: 0, inputWaitOngoing: false })).toBe('None');
+    expect(inputWaitLabel()).toBe('None');
+  });
+
+  it('shows the total wait', () => {
+    expect(inputWaitLabel({ inputWaitMs: 125_000, inputWaitOngoing: false })).toBe('2m 5s');
+  });
+
+  it('flags a wait still going on', () => {
+    expect(inputWaitLabel({ inputWaitMs: 125_000, inputWaitOngoing: true })).toBe('2m 5s, still waiting');
   });
 });

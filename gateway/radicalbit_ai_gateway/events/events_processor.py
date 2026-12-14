@@ -82,6 +82,8 @@ def _create_event_dict(
     a2a_state = extra_attributes.pop('a2a_state', '')
     a2a_hops = extra_attributes.pop('a2a_hops', 0)
     a2a_denied = extra_attributes.pop('a2a_denied', '')
+    # An event that happened before it is emitted carries its own time
+    observed_at = extra_attributes.pop('observed_at', None)
     is_routing = extra_attributes.pop('is_routing', False)
 
     # Convert to strings for ClickHouse Map(LowCardinality(String), String)
@@ -91,7 +93,7 @@ def _create_event_dict(
 
     return {
         'REQUEST_UUID': request_uuid,
-        'TIMESTAMP': datetime.now(tz=timezone.utc),
+        'TIMESTAMP': observed_at or datetime.now(tz=timezone.utc),
         'EVENT_TYPE': event_type,
         'ROUTE_NAME': route_name,
         'VALUE': value,

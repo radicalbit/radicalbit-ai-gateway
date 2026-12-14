@@ -151,6 +151,53 @@ const taskTimelineItems = (events = []) => events
     };
   });
 
+// How long a task stayed in a state: from milliseconds to days, in its two largest units (`1h 5m`).
+const formatTaskDuration = (ms) => {
+  if (ms === null || ms === undefined) {
+    return '--';
+  }
+
+  if (ms < 1000) {
+    return `${Math.round(ms)} ms`;
+  }
+
+  const seconds = Math.floor(ms / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+
+  if (days) {
+    return `${days}d ${hours}h`;
+  }
+
+  if (hours) {
+    return `${hours}h ${minutes}m`;
+  }
+
+  if (minutes) {
+    return `${minutes}m ${seconds % 60}s`;
+  }
+
+  return `${seconds}s`;
+};
+
+// One step per state the task entered, oldest first. The current state has no duration: it is still going on.
+const taskJourneySteps = (states = []) => states.map(({ state, enteredAt, durationMs }, index) => ({
+  key: `${index}-${state}`,
+  state,
+  time: toMillis(enteredAt),
+  duration: isShown(durationMs) ? formatTaskDuration(durationMs) : null,
+}));
+
+// The time the task waited for its caller (input or auth required), counted up to now while it still waits.
+const inputWaitLabel = ({ inputWaitMs, inputWaitOngoing } = {}) => {
+  if (inputWaitOngoing) {
+    return `${formatTaskDuration(inputWaitMs)}, still waiting`;
+  }
+
+  return inputWaitMs ? formatTaskDuration(inputWaitMs) : 'None';
+};
+
 // The agents of the selected routes (all routes when none is selected), each alias once.
 const agentFilterOptions = (catalog = [], selectedRoutes = []) => {
   const aliases = catalog
@@ -198,6 +245,8 @@ const selectedRefusedCall = (items = [], value = null) => items.find(({ requestU
 
 export {
   agentFilterOptions,
+  formatTaskDuration,
+  inputWaitLabel,
   isSelectedTask,
   normalizeTaskState,
   parseTaskSelectionParam,
@@ -206,6 +255,7 @@ export {
   selectedTask,
   shortTaskId,
   TASK_STATE_OPTIONS,
+  taskJourneySteps,
   taskRowKey,
   taskSelectionParam,
   taskStateColor,

@@ -302,6 +302,15 @@ describe('requestSteps for A2A invocations', () => {
     expect(step.fields).toContainEqual({ name: 'a2aDenied', value: 'hop_limit' });
     expect(step.tone).toBe('error');
   });
+
+  it('shows a task state change by its state and task', () => {
+    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, eventType: 'A2A_TASK_STATUS' }] });
+
+    expect(step.fields).toEqual([
+      { name: 'a2aState', value: 'TASK_STATE_WORKING' },
+      { name: 'a2aTaskId', value: 'task-1' },
+    ]);
+  });
 });
 
 describe('a2aCallSummary', () => {

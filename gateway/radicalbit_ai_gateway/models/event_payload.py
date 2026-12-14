@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Generic, Literal, TypeVar, Union
 
@@ -133,6 +134,23 @@ class A2aInvocationEventPayload(EventBase[Literal[EventType.A2A_INVOCATION]]):
     a2a_denied: str = ''
 
 
+class A2aTaskStatusEventPayload(EventBase[Literal[EventType.A2A_TASK_STATUS]]):
+    """A task entered ``a2a_state``, as the gateway observed it during a call
+    (``a2a_method``) to the agent: one event per state change, a task's journey.
+
+    ``observed_at`` is the event's time, on the gateway's clock: the agents'
+    timestamps are not compared, their clocks are not trusted.
+    """
+
+    a2a_method: str
+    a2a_agent: str
+    a2a_task_id: str
+    a2a_state: str
+    a2a_context_id: str = ''
+    a2a_hops: int = 0
+    observed_at: datetime
+
+
 class LimitScope(StrEnum):
     """The entity that owns the limit counter.
 
@@ -229,6 +247,7 @@ EventPayload = Annotated[
         LimitEventPayload,
         McpInvocationEventPayload,
         A2aInvocationEventPayload,
+        A2aTaskStatusEventPayload,
     ],
     Field(discriminator='event_type'),
 ]

@@ -1,11 +1,13 @@
 """A2A invocation fields land in their own columns, not in the attributes map."""
 
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import patch
 
 from radicalbit_ai_gateway.events.events_processor import emit_event
 from radicalbit_ai_gateway.models.event_payload import (
     A2aInvocationEventPayload,
+    A2aTaskStatusEventPayload,
     McpInvocationEventPayload,
 )
 from radicalbit_ai_gateway.models.event_type import EventType
@@ -48,7 +50,9 @@ def _payload(**overrides) -> A2aInvocationEventPayload:
 
 
 def _emit_and_capture(
-    payload: A2aInvocationEventPayload | McpInvocationEventPayload,
+    payload: A2aInvocationEventPayload
+    | A2aTaskStatusEventPayload
+    | McpInvocationEventPayload,
 ) -> dict[str, Any]:
     with patch(BUFFER) as buffer:
         emit_event(payload)
@@ -109,3 +113,28 @@ def test_other_events_write_the_empty_defaults():
     assert row['A2A_METHOD'] == ''
     assert row['A2A_HOPS'] == 0
     assert row['A2A_DENIED'] == ''
+
+
+def test_a_task_status_is_recorded_at_the_time_it_was_observed():
+    observed_at = datetime(2025, 1, 8, 10, 0, 0, tzinfo=UTC)
+    row = _emit_and_capture(
+        A2aTaskStatusEventPayload(
+            **ENVELOPE,
+            event_type=EventType.A2A_TASK_STATUS,
+            value=1.0,
+            a2a_method='SendStreamingMessage',
+            a2a_agent='indexer',
+            a2a_task_id='task-1',
+            a2a_state='TASK_STATE_INPUT_REQUIRED',
+            observed_at=observed_at,
+        )
+    )
+
+    assert row['EVENT_TYPE'] is EventType.A2A_TASK_STATUS
+    assert row['TIMESTAMP'] == observed_at
+    assert (row['A2A_TASK_ID'], row['A2A_STATE']) == (
+        'task-1',
+        'TASK_STATE_INPUT_REQUIRED',
+    )
+    assert row['A2A_METHOD'] == 'SendStreamingMessage'
+    assert 'observed_at' not in row['ATTRIBUTES']

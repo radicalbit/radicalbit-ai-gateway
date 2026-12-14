@@ -20,6 +20,7 @@ from radicalbit_ai_gateway.models.a2a_admin_dto import (
     A2aRouteAgentsDTO,
     A2aTaskDetailDTO,
     A2aTaskDTO,
+    A2aTaskJourneyDTO,
     A2aTaskLlmUsageDTO,
 )
 from radicalbit_ai_gateway.models.mcp_usage_dto import (
@@ -252,6 +253,7 @@ async def test_task_detail_is_served_and_unknown_tasks_are_404(app, services):
     detail = A2aTaskDetailDTO(
         task=TASK,
         events=[],
+        journey=A2aTaskJourneyDTO(states=[], input_wait_ms=0, input_wait_ongoing=False),
         llm=A2aTaskLlmUsageDTO(calls=1, input_tokens=10, output_tokens=2, cost=0.5),
     )
     services.a2a.get_task_detail = AsyncMock(return_value=detail)

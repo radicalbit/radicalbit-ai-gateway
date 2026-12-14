@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -1085,6 +1085,276 @@ async def test_a_stream_the_client_leaves_is_still_recorded(
 
     [event] = _a2a_events(recorded_events)
     assert _a2a(event)['state'] == 'TASK_STATE_WORKING'
+
+
+# ---------------------------------------------------------------------------
+# Task journey: A2A_TASK_STATUS
+# ---------------------------------------------------------------------------
+
+SUBMITTED = 'TASK_STATE_SUBMITTED'
+WORKING = 'TASK_STATE_WORKING'
+INPUT_REQUIRED = 'TASK_STATE_INPUT_REQUIRED'
+COMPLETED = 'TASK_STATE_COMPLETED'
+
+
+def _status_events(recorded: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [e for e in recorded if e['EVENT_TYPE'] is EventType.A2A_TASK_STATUS]
+
+
+def _journey(recorded: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """Return the task, state and method of each state change recorded."""
+    return [
+        (e['A2A_TASK_ID'], e['A2A_STATE'], e['A2A_METHOD'])
+        for e in _status_events(recorded)
+    ]
+
+
+def _task_result(state: str) -> dict[str, Any]:
+    return {'task': {'id': 't1', 'contextId': 'c1', 'status': {'state': state}}}
+
+
+def _sse_agent(*results: dict[str, Any]) -> httpx.MockTransport:
+    """Return an agent that streams ``results``, one SSE event each."""
+    wire = b''.join(_sse_frame(1, result) for result in results)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, content=wire
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def _waiting_task(gateway: Gateway) -> None:
+    """Store task t1 as the gateway last saw it: waiting for input."""
+    key = KEYS['key-workflow']
+    await gateway.dao.upsert(
+        PROJECT_UUID,
+        'agents',
+        'indexer',
+        A2aTaskUpdate('t1', 'c1', INPUT_REQUIRED),
+        A2aTaskOwner(uuid.UUID(key.api_key_uuid), uuid.UUID(key.group_uuid)),
+        1,
+    )
+
+
+async def test_a_stream_records_each_state_change_of_the_task(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    async with gw.client.stream(
+        'POST',
+        f'{BASE}/agents/indexer',
+        json=_rpc('SendStreamingMessage', _send_params()),
+        headers=WORKFLOW,
+    ) as res:
+        await res.aread()
+    [task_id] = gw.fake.tasks
+
+    method = 'SendStreamingMessage'
+    assert _journey(recorded_events) == [
+        (task_id, SUBMITTED, method),  # first seen: no state stored before
+        (task_id, WORKING, method),
+        (task_id, INPUT_REQUIRED, method),  # the artifact update has no state
+    ]
+    events = _status_events(recorded_events)
+    times = [e['TIMESTAMP'] for e in events]
+    assert times == sorted(times)
+    assert {e['A2A_CONTEXT_ID'] for e in events} == {
+        gw.fake.tasks[task_id]['contextId']
+    }
+    assert {(e['A2A_AGENT'], e['A2A_HOPS']) for e in events} == {('indexer', 1)}
+    assert {e['API_KEY_UUID'] for e in events} == {KEYS['key-workflow'].api_key_uuid}
+
+
+async def test_a_streamed_state_change_is_recorded_as_it_arrives(
+    recorded_events: list[dict[str, Any]],
+):
+    recorded_mid_stream: list[list[tuple[str, str, str]]] = []
+
+    class Probe(httpx.AsyncByteStream):
+        """Looks at the recorded events before sending its second event."""
+
+        @override
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield _sse_frame(1, _status_update('t1', 'c1', WORKING))
+            recorded_mid_stream.append(_journey(recorded_events))
+            yield _sse_frame(1, _status_update('t1', 'c1', COMPLETED))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={'content-type': 'text/event-stream'}, stream=Probe()
+        )
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    async with gateway.client:
+        await gateway.rpc('SendStreamingMessage', _send_params())
+
+    method = 'SendStreamingMessage'
+    assert recorded_mid_stream == [[('t1', WORKING, method)]]
+    assert _journey(recorded_events) == [
+        ('t1', WORKING, method),
+        ('t1', COMPLETED, method),
+    ]
+
+
+async def test_a_state_a_stream_repeats_is_recorded_once(
+    recorded_events: list[dict[str, Any]],
+):
+    gateway = Gateway(
+        transport=_sse_agent(
+            _task_result(WORKING),
+            _status_update('t1', 'c1', WORKING),
+            {'artifactUpdate': {'taskId': 't1', 'contextId': 'c1', 'artifact': {}}},
+            _status_update('t1', 'c1', WORKING),
+            _status_update('t1', 'c1', COMPLETED),
+            _task_result(COMPLETED),
+        )
+    )
+    async with gateway.client:
+        await gateway.rpc('SendStreamingMessage', _send_params())
+
+    method = 'SendStreamingMessage'
+    assert _journey(recorded_events) == [
+        ('t1', WORKING, method),
+        ('t1', COMPLETED, method),
+    ]
+
+
+async def test_answers_record_a_change_from_the_stored_state_only(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    task_id = await gw.create_task()
+    await gw.rpc('GetTask', {'id': task_id})  # still WORKING: nothing new
+    await gw.rpc('SendMessage', _send_params(task_id))
+    await gw.rpc('GetTask', {'id': task_id}, OTHER)  # still COMPLETED
+
+    assert _journey(recorded_events) == [
+        (task_id, WORKING, 'SendMessage'),
+        (task_id, COMPLETED, 'SendMessage'),
+    ]
+
+
+async def test_the_callers_answer_ends_the_wait_when_it_reaches_the_gateway(
+    recorded_events: list[dict[str, Any]],
+):
+    agent_called_at: list[datetime] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        agent_called_at.append(datetime.now(tz=UTC))
+        await asyncio.sleep(0.05)  # the agent works on the answer
+        body = {'jsonrpc': '2.0', 'id': 1, 'result': _task_result(COMPLETED)}
+        return httpx.Response(200, json=body)
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    await _waiting_task(gateway)
+    async with gateway.client:
+        sent_at = datetime.now(tz=UTC)
+        await gateway.rpc('SendMessage', _send_params('t1'))
+
+    # The agent reported no WORKING: the task worked from the answer's arrival.
+    assert _journey(recorded_events) == [
+        ('t1', WORKING, 'SendMessage'),
+        ('t1', COMPLETED, 'SendMessage'),
+    ]
+    working, completed = _status_events(recorded_events)
+    assert sent_at <= working['TIMESTAMP'] <= agent_called_at[0]
+    assert completed['TIMESTAMP'] - working['TIMESTAMP'] >= timedelta(seconds=0.05)
+
+
+async def test_a_resumed_stream_echoing_the_wait_records_working_once(
+    recorded_events: list[dict[str, Any]],
+):
+    gateway = Gateway(
+        transport=_sse_agent(
+            _task_result(INPUT_REQUIRED),  # the task as it was: no new wait
+            _status_update('t1', 'c1', WORKING),
+            _status_update('t1', 'c1', COMPLETED),
+        )
+    )
+    await _waiting_task(gateway)
+    async with gateway.client:
+        sent_at = datetime.now(tz=UTC)
+        await gateway.rpc('SendStreamingMessage', _send_params('t1'))
+
+    method = 'SendStreamingMessage'
+    assert _journey(recorded_events) == [
+        ('t1', WORKING, method),
+        ('t1', COMPLETED, method),
+    ]
+    working, _ = _status_events(recorded_events)
+    assert working['TIMESTAMP'] >= sent_at
+
+
+@pytest.mark.parametrize(
+    ('method', 'params'),
+    [
+        # The agent asks again: the wait goes on.
+        pytest.param('SendMessage', _send_params('t1'), id='asked-again'),
+        # A poll of a task still waiting.
+        pytest.param('GetTask', {'id': 't1'}, id='polled'),
+    ],
+)
+async def test_a_task_still_waiting_records_nothing(
+    recorded_events: list[dict[str, Any]], method: str, params: dict[str, Any]
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        result = _task_result(INPUT_REQUIRED)
+        if method == 'GetTask':
+            result = result['task']
+        return httpx.Response(200, json={'jsonrpc': '2.0', 'id': 1, 'result': result})
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    await _waiting_task(gateway)
+    async with gateway.client:
+        await gateway.rpc(method, params)
+
+    assert _status_events(recorded_events) == []
+
+
+async def test_a_poll_that_finds_the_wait_over_records_it_when_observed(
+    recorded_events: list[dict[str, Any]],
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        result = _task_result(WORKING)['task']
+        return httpx.Response(200, json={'jsonrpc': '2.0', 'id': 1, 'result': result})
+
+    gateway = Gateway(transport=httpx.MockTransport(handler))
+    await _waiting_task(gateway)
+    async with gateway.client:
+        await gateway.rpc('GetTask', {'id': 't1'})
+
+    assert _journey(recorded_events) == [('t1', WORKING, 'GetTask')]
+
+
+@pytest.mark.parametrize(
+    ('call', 'key_bound'),
+    [
+        pytest.param({'headers': {**WORKFLOW, 'X-RB-A2A-Hops': '3'}}, True, id='hops'),
+        pytest.param({'agent': 'ghost'}, True, id='unreachable'),
+        pytest.param({'agent': 'made-up'}, True, id='unknown-agent'),
+        pytest.param({}, False, id='not-member'),
+    ],
+)
+async def test_a_refused_call_records_no_task_status(
+    recorded_events: list[dict[str, Any]], call: dict[str, Any], key_bound: bool
+):
+    gateway = Gateway(key_bound=key_bound)
+    await _waiting_task(gateway)
+    async with gateway.client:
+        res = await gateway.rpc('SendMessage', _send_params('t1'), **call)
+
+    assert 'error' in res.json()
+    assert gateway.fake.calls == []
+    assert _status_events(recorded_events) == []
+
+
+async def test_an_agents_error_records_no_task_status(
+    gw: Gateway, recorded_events: list[dict[str, Any]]
+):
+    res = await gw.rpc('GetTask', {'id': 'unknown'})
+
+    assert res.json()['error']['code'] == -32001
+    assert _status_events(recorded_events) == []
 
 
 async def _request_event(

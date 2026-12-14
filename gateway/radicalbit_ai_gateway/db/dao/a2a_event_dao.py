@@ -32,8 +32,8 @@ A2A_ENTITY_COLUMNS: dict[str, A2aEntityColumn] = {
 
 
 class A2aEventDAO:
-    """A2A views over the ``event`` table: invocations and the LLM requests
-    tagged with a task.
+    """A2A views over the ``event`` table: invocations, task state changes and
+    the LLM requests tagged with a task.
     """
 
     def __init__(self, database: ClickHouseDatabase):
@@ -166,13 +166,9 @@ class A2aEventDAO:
         oldest first.
         """
         T = self.T
-        conditions: list[ColumnElement[Any]] = [
-            T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value,
-            T.c['PROJECT_UUID'] == str(project_uuid),
-            T.c['ROUTE_NAME'] == route_name,
-            T.c['A2A_AGENT'] == agent_alias,
-            T.c['A2A_TASK_ID'] == task_id,
-        ]
+        conditions = self._task_conditions(
+            EventType.A2A_INVOCATION, project_uuid, route_name, agent_alias, task_id
+        )
         add_time_window(conditions, T.c, since, None)
         stmt = (
             select(
@@ -192,6 +188,52 @@ class A2aEventDAO:
         )
         async with self.db.begin_session() as session:
             return list((await session.execute(stmt)).all())
+
+    async def get_task_statuses(
+        self,
+        project_uuid: UUID,
+        route_name: str,
+        agent_alias: str,
+        task_id: str,
+        since: datetime,
+    ) -> list[Row[*tuple[Any, ...]]]:
+        """List the state changes the gateway observed for a task, oldest
+        first: when the task entered each state.
+        """
+        T = self.T
+        conditions = self._task_conditions(
+            EventType.A2A_TASK_STATUS, project_uuid, route_name, agent_alias, task_id
+        )
+        add_time_window(conditions, T.c, since, None)
+        stmt = (
+            select(
+                T.c['TIMESTAMP'].label('timestamp'),
+                T.c['A2A_STATE'].label('state'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            .order_by(T.c['TIMESTAMP'])
+        )
+        async with self.db.begin_session() as session:
+            return list((await session.execute(stmt)).all())
+
+    def _task_conditions(
+        self,
+        event_type: EventType,
+        project_uuid: UUID,
+        route_name: str,
+        agent_alias: str,
+        task_id: str,
+    ) -> list[ColumnElement[Any]]:
+        """Select a task's events of ``event_type``."""
+        T = self.T
+        return [
+            T.c['EVENT_TYPE'] == event_type.value,
+            T.c['PROJECT_UUID'] == str(project_uuid),
+            T.c['ROUTE_NAME'] == route_name,
+            T.c['A2A_AGENT'] == agent_alias,
+            T.c['A2A_TASK_ID'] == task_id,
+        ]
 
     async def get_refused_calls_paginated(
         self,

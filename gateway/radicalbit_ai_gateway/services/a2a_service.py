@@ -1,5 +1,6 @@
 """JSON-RPC proxy to a route's A2A agents: hop limit, task state, SSE relay,
-and the A2A_INVOCATION event of every call.
+the A2A_INVOCATION event of every call and the A2A_TASK_STATUS event of every
+task state change it observes.
 
 There is no task ownership check: any key admitted on the route reaches any
 task of the route's agents. The key that created a task is recorded only.
@@ -15,6 +16,7 @@ span once the call is over.
 
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 import json
 import logging
 from typing import Any
@@ -40,8 +42,16 @@ from radicalbit_ai_gateway.endpoints.common.streaming_response import (
 from radicalbit_ai_gateway.events.events_processor import emit_event
 from radicalbit_ai_gateway.middleware.request_event_context import RequestEventContext
 from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
-from radicalbit_ai_gateway.models.a2a_task import A2aTaskOwner
-from radicalbit_ai_gateway.models.event_payload import A2aInvocationEventPayload
+from radicalbit_ai_gateway.models.a2a_task import (
+    INPUT_WAIT_STATES,
+    WORKING_STATE,
+    A2aTaskOwner,
+    A2aTaskUpdate,
+)
+from radicalbit_ai_gateway.models.event_payload import (
+    A2aInvocationEventPayload,
+    A2aTaskStatusEventPayload,
+)
 from radicalbit_ai_gateway.models.event_type import EventType
 from radicalbit_ai_gateway.models.request_identity import RequestIdentity
 from radicalbit_ai_gateway.telemetry.tracing import record_error, task
@@ -137,6 +147,98 @@ class A2aCall:
             )
         except Exception:
             logger.exception('Failed to record A2A %s invocation', self.method)
+
+    def emit_status(
+        self, update: A2aTaskUpdate, state: str, observed_at: datetime
+    ) -> None:
+        """Report that the task of ``update`` entered ``state`` during the
+        call, at ``observed_at``.
+
+        Never raises, as ``emit``.
+        """
+        if self.identity is None:
+            return
+        try:
+            emit_event(
+                A2aTaskStatusEventPayload(
+                    **self.identity.event_fields(),
+                    event_type=EventType.A2A_TASK_STATUS,
+                    value=1.0,
+                    a2a_method=self.method,
+                    a2a_agent=self.agent,
+                    a2a_task_id=update.task_id,
+                    a2a_context_id=update.context_id or '',
+                    a2a_state=state,
+                    a2a_hops=self.hops,
+                    observed_at=observed_at,
+                )
+            )
+        except Exception:
+            logger.exception('Failed to record A2A task %s status', update.task_id)
+
+
+class _TaskStatuses:
+    """The task states one call observes: an A2A_TASK_STATUS event for each
+    state change, a task's journey.
+
+    A task's previous state is the one stored for it (``a2a_task``) when the
+    call first sees the task, then the last one the call saw: a stream that
+    repeats a state records it once. A task seen for the first time records
+    its first state.
+
+    The caller's answer ends a wait. When a SendMessage or
+    SendStreamingMessage names a task last seen INPUT_REQUIRED or
+    AUTH_REQUIRED, and the agent then reports another state, the task is
+    recorded WORKING from the moment the request reached the gateway, then in
+    the state the agent reported, if not WORKING, when observed. An answer
+    the agent asks again for (the same state, or an echo of the task still
+    waiting) ends nothing.
+
+    Times are the gateway's: when it observed a state, not the agent's
+    status timestamp, as the agents' clocks are not trusted.
+
+    The gateway sees only the transitions that pass through it: all those of
+    a stream it relays, the current state of each GetTask (as precise as the
+    caller's polling), none of those an agent pushes to a client's webhook.
+    """
+
+    def __init__(
+        self,
+        task_dao: A2aTaskDAO,
+        project_uuid: UUID,
+        route_name: str,
+        call: A2aCall,
+        resumed_task_id: str | None,
+    ) -> None:
+        self._task_dao = task_dao
+        self._project_uuid = project_uuid
+        self._route_name = route_name
+        self._call = call
+        self._resumed_task_id = resumed_task_id
+        self._arrived_at = datetime.now(tz=UTC)
+        self._states: dict[str, str | None] = {}
+
+    async def observe(self, update: A2aTaskUpdate) -> None:
+        """Record ``update``'s state if it changed; call it before the task
+        store is updated, which it reads the previous state from.
+        """
+        if not update.state:
+            return
+        if update.task_id not in self._states:
+            stored = await self._task_dao.get(
+                self._project_uuid, self._route_name, self._call.agent, update.task_id
+            )
+            self._states[update.task_id] = stored.state if stored else None
+        previous = self._states[update.task_id]
+        if update.state == previous:
+            return
+        self._states[update.task_id] = update.state
+        if update.task_id == self._resumed_task_id and previous in INPUT_WAIT_STATES:
+            self._resumed_task_id = None
+            self._call.emit_status(update, WORKING_STATE, self._arrived_at)
+            if update.state == WORKING_STATE:
+                return
+        self._call.emit_status(update, update.state, datetime.now(tz=UTC))
 
 
 @dataclass(frozen=True)
@@ -297,6 +399,13 @@ class A2aService:
         if task_id is not None:
             call.task_id = task_id
             set_a2a_attributes(task_id=task_id)
+        statuses = _TaskStatuses(
+            self._task_dao,
+            project_uuid,
+            route_name,
+            call,
+            task_id if method in jsonrpc.SEND_METHODS else None,
+        )
 
         async def record(payload: Any) -> None:
             if not isinstance(payload, dict):
@@ -321,6 +430,7 @@ class A2aService:
                 call.task_id = call.task_id or update.task_id
                 call.context_id = update.context_id or call.context_id
                 call.state = update.state or call.state
+                await statuses.observe(update)
                 await self._task_dao.upsert(
                     project_uuid, route_name, agent.alias, update, owner, hops
                 )

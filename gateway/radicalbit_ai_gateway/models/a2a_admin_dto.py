@@ -113,9 +113,34 @@ class A2aTaskLlmUsageDTO(_CamelModel):
     cost: float
 
 
+class A2aTaskStateDTO(_CamelModel):
+    """One state of a task's journey: when the gateway saw the task enter it,
+    and for how long it stayed, null while it is the current state.
+    """
+
+    state: str
+    entered_at: datetime
+    duration_ms: int | None
+
+
+class A2aTaskJourneyDTO(_CamelModel):
+    """The states a task went through, as the gateway observed them, oldest
+    first.
+
+    ``input_wait_ms`` is the time spent waiting for the caller
+    (INPUT_REQUIRED and AUTH_REQUIRED), up to now if the task still waits:
+    ``input_wait_ongoing`` then.
+    """
+
+    states: list[A2aTaskStateDTO]
+    input_wait_ms: int
+    input_wait_ongoing: bool
+
+
 class A2aTaskDetailDTO(_CamelModel):
     task: A2aTaskDTO
     events: list[A2aTaskEventDTO]
+    journey: A2aTaskJourneyDTO
     llm: A2aTaskLlmUsageDTO
 
 

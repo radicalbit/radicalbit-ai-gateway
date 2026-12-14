@@ -19,9 +19,12 @@ from radicalbit_ai_gateway.models.a2a_admin_dto import (
     A2aTaskDetailDTO,
     A2aTaskDTO,
     A2aTaskEventDTO,
+    A2aTaskJourneyDTO,
     A2aTaskLlmUsageDTO,
+    A2aTaskStateDTO,
 )
 from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
+from radicalbit_ai_gateway.models.a2a_task import INPUT_WAIT_STATES
 from radicalbit_ai_gateway.models.gateway_config import GatewayConfig
 from radicalbit_ai_gateway.models.mcp_usage_dto import (
     McpServerChartDataDTO,
@@ -83,6 +86,40 @@ def _task_dto(
         hops=task.hops,
         created_at=int(task.created_at.timestamp()),
         updated_at=int(task.updated_at.timestamp()),
+    )
+
+
+def _millis(delta: timedelta) -> int:
+    return round(delta.total_seconds() * 1000)
+
+
+def task_journey(
+    statuses: list[tuple[datetime, str]], now: datetime
+) -> A2aTaskJourneyDTO:
+    """Return a task's journey from the states it entered, ``(entered at,
+    state)`` oldest first: each state lasts until the next one, the last one
+    is still current.
+
+    The wait for the caller sums the INPUT_REQUIRED and AUTH_REQUIRED states,
+    up to ``now`` for a task still waiting.
+    """
+    states = [
+        A2aTaskStateDTO(
+            state=state,
+            entered_at=entered_at,
+            duration_ms=_millis(statuses[i + 1][0] - entered_at)
+            if i + 1 < len(statuses)
+            else None,
+        )
+        for i, (entered_at, state) in enumerate(statuses)
+    ]
+    waits = [s for s in states if s.state in INPUT_WAIT_STATES]
+    wait_ms = sum(s.duration_ms for s in waits if s.duration_ms is not None)
+    ongoing = bool(states) and states[-1].state in INPUT_WAIT_STATES
+    if ongoing:
+        wait_ms += _millis(now - states[-1].entered_at)
+    return A2aTaskJourneyDTO(
+        states=states, input_wait_ms=wait_ms, input_wait_ongoing=ongoing
     )
 
 
@@ -176,8 +213,8 @@ class A2aAdminService:
     async def get_task_detail(
         self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
     ) -> A2aTaskDetailDTO:
-        """Return a task, the A2A invocations that named it and the LLM usage
-        tagged with it.
+        """Return a task, the A2A invocations that named it, the states it went
+        through and the LLM usage tagged with it.
         """
         row = await self.task_dao.get_with_owner_names(
             project_uuid, route_name, agent_alias, task_id
@@ -191,10 +228,16 @@ class A2aAdminService:
         events = await self.event_dao.get_task_events(
             project_uuid, route_name, agent_alias, task_id, since
         )
+        statuses = await self.event_dao.get_task_statuses(
+            project_uuid, route_name, agent_alias, task_id, since
+        )
         llm = await self.event_dao.get_task_llm_usage(project_uuid, task_id, since)
         return A2aTaskDetailDTO(
             task=task,
             events=[A2aTaskEventDTO.model_validate(e._asdict()) for e in events],
+            journey=task_journey(
+                [(s.timestamp, s.state) for s in statuses], datetime.now(timezone.utc)
+            ),
             llm=A2aTaskLlmUsageDTO(
                 calls=llm.calls,
                 input_tokens=int(llm.input_tokens),
