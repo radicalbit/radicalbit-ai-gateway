@@ -1489,6 +1489,40 @@ class TracingServiceTest(unittest.IsolatedAsyncioTestCase):
         # Check status_message is passed through
         assert result.status_message == 'Something went wrong'
 
+    async def test_a_span_failed_without_exception_events_counts_one_error(self):
+        """A refusal sets the span status only: it is still one error."""
+        base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
+        self.otel_traces_dao.get_span_by_trace_and_span_id = AsyncMock(
+            return_value=SpanRecord(
+                timestamp=base_time,
+                trace_id='trace-123',
+                request_uuid='12345678-1234-5678-1234-567812345678',
+                span_id='span-456',
+                span_name='a2a_request.workflow',
+                service_name='ai-gateway',
+                duration=100_000_000,
+                status_code='Error',
+                parent_span_id='',
+                route_name='test-route',
+                api_key_uuid='660e8400-e29b-41d4-a716-446655440003',
+                api_key_name='test-key',
+                group_uuid='550e8400-e29b-41d4-a716-446655440003',
+                group_name='test-group',
+                output_tokens='',
+                input_tokens='',
+                span_attributes={},
+                status_message='A2A hop limit exceeded (max_hops=3)',
+                events=[],
+            )
+        )
+
+        result = await self.tracing_service.get_span_by_id(
+            PROJECT_UUID, 'trace-123', 'span-456'
+        )
+
+        assert result.error_events == []
+        assert result.error_count == 1
+
     async def test_get_span_by_id_without_events(self):
         """Test that empty error_events list is returned when no events."""
         base_time = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
