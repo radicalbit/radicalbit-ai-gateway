@@ -311,3 +311,7 @@ class EventsSummary(BaseModel):
     routings: list[tuple[str, str]] = []
     # (event_type, limit_scope, category, threshold_percentage)
     limits: list[tuple[str, str, str, str]] = []
+    # The call of an A2A request: target agent, JSON-RPC method, refusal reason
+    a2a_agent: str = ''
+    a2a_method: str = ''
+    a2a_denied: str = ''

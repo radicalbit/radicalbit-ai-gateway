@@ -100,6 +100,12 @@ class RequestDTO(_CamelModel):
     created_at: int
     total_tokens: int = 0
     cost: float = 0.0
+    # The call of an A2A request; None on other requests. Aliased by hand
+    # like EventDTO's a2a fields.
+    a2a_agent: str | None = Field(default=None, alias='a2aAgent')
+    a2a_method: str | None = Field(default=None, alias='a2aMethod')
+    # The refusal reason, None when the gateway forwarded the call
+    a2a_denied: str | None = Field(default=None, alias='a2aDenied')
     icons: RequestIcons = Field(default_factory=RequestIcons)
 
 

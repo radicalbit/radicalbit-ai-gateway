@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  firedIcons, formatOffset, requestSteps, selectedRequestUuid,
+  a2aCallSummary, firedIcons, formatOffset, requestSteps, selectedRequestUuid,
 } from './helpers';
 
 const ITEMS = [{ requestUuid: 'a' }, { requestUuid: 'b' }, { requestUuid: 'c' }];
@@ -301,5 +301,22 @@ describe('requestSteps for A2A invocations', () => {
 
     expect(step.fields).toContainEqual({ name: 'a2aDenied', value: 'hop_limit' });
     expect(step.tone).toBe('error');
+  });
+});
+
+describe('a2aCallSummary', () => {
+  it('names the agent and the method of a forwarded call', () => {
+    expect(a2aCallSummary({ a2aAgent: 'case-coordinator', a2aMethod: 'SendMessage', a2aDenied: null }))
+      .toEqual({ call: 'case-coordinator · SendMessage', refusal: null });
+  });
+
+  it('adds the refusal reason of a refused call', () => {
+    expect(a2aCallSummary({ a2aAgent: 'case-coordinator', a2aMethod: 'SendMessage', a2aDenied: 'hop_limit' }))
+      .toEqual({ call: 'case-coordinator · SendMessage', refusal: 'Refused — hop limit' });
+  });
+
+  it('is null for a request that made no A2A call', () => {
+    expect(a2aCallSummary({ a2aAgent: null, a2aMethod: null, a2aDenied: null })).toBeNull();
+    expect(a2aCallSummary({})).toBeNull();
   });
 });

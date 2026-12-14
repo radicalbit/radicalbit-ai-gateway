@@ -1,4 +1,5 @@
 import formatCost from '@Src/helpers/format-cost';
+import { refusalLabel } from '../tasks/helpers';
 
 const ICON_KINDS = ['routing', 'guardrail', 'fallback', 'limits', 'cache'];
 
@@ -194,6 +195,19 @@ const firedIcons = (icons) => ICON_KINDS
     lines: icons[kind].details.map(ICON_LINES[kind]),
   }));
 
+// What an A2A row adds to its route: the agent called and the method (`case-coordinator · SendMessage`), and why the
+// gateway refused it. Null for a request that made no A2A call.
+const a2aCallSummary = ({ a2aAgent, a2aDenied, a2aMethod } = {}) => {
+  const call = [a2aAgent, a2aMethod].filter(Boolean).join(' · ');
+  const refusal = refusalLabel(a2aDenied);
+
+  if (!call && !refusal) {
+    return null;
+  }
+
+  return { call, refusal };
+};
+
 export {
-  firedIcons, formatOffset, requestSteps, selectedRequestUuid,
+  a2aCallSummary, firedIcons, formatOffset, requestSteps, selectedRequestUuid,
 };

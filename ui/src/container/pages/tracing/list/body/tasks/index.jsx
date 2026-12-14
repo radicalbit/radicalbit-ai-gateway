@@ -1,5 +1,5 @@
 import Lucide from '@Components/lucide';
-import { A2A_SEARCH_PARAMS, useGetA2aTasksVertical } from '@State/a2a/vertical-hooks';
+import { A2A_SEARCH_PARAMS, useGetA2aTasksTabVertical } from '@State/a2a/vertical-hooks';
 import {
   Board, Button, Skeleton, Void,
 } from '@radicalbit/radicalbit-design-system';
@@ -12,7 +12,9 @@ import TaskPanel from './panel';
 const FILTER_PARAMS = ['projectUuid', A2A_SEARCH_PARAMS.routes, A2A_SEARCH_PARAMS.agent, A2A_SEARCH_PARAMS.state];
 
 function Tasks() {
-  const { data, isError, isFetching, isLoading, refetch } = useGetA2aTasksVertical();
+  const {
+    data, isError, isFetching, isLoading, refetch, refused,
+  } = useGetA2aTasksTabVertical();
 
   useClearSelectionOnFilterChange();
 
@@ -31,11 +33,11 @@ function Tasks() {
   }
 
   if (isError) {
-    return <IsError isFetching={isFetching} refetch={refetch} />;
+    return <IsError isFetching={isFetching} refetch={refetch} refused={refused} />;
   }
 
   if (!data?.total) {
-    return <IsEmpty />;
+    return <IsEmpty refused={refused} />;
   }
 
   return (
@@ -51,7 +53,23 @@ function Tasks() {
   );
 }
 
-function IsEmpty() {
+function IsEmpty({ refused }) {
+  if (refused) {
+    return (
+      <Board
+        main={(
+          <Void
+            description="No A2A call matching these filters was refused before a task existed."
+            image={<Lucide icon={Inbox} />}
+            size="small"
+            title="No refused calls"
+          />
+        )}
+        width="100%"
+      />
+    );
+  }
+
   return (
     <Board
       main={(
@@ -67,7 +85,7 @@ function IsEmpty() {
   );
 }
 
-function IsError({ isFetching, refetch }) {
+function IsError({ isFetching, refetch, refused }) {
   return (
     <Board
       main={(
@@ -81,7 +99,7 @@ function IsError({ isFetching, refetch }) {
             </>
           )}
           image={<Lucide icon={TriangleAlert} />}
-          title="Unable to load A2A tasks"
+          title={refused ? 'Unable to load the refused calls' : 'Unable to load A2A tasks'}
         />
       )}
       width="100%"

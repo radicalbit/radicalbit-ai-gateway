@@ -985,6 +985,7 @@ class EventDAO:
 
         T = self.T
         processed_tokens = T.c['EVENT_TYPE'].in_(PROCESSED_TOKEN_EVENT_TYPES)
+        a2a = T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value
         conditions = [
             T.c['REQUEST_UUID'].in_(request_uuids),
             T.c['DATE'] >= date_from,
@@ -1020,6 +1021,10 @@ class EventDAO:
                 self._attribute('category'),
                 self._attribute('threshold_percentage'),
             ).label('limits'),
+            # An A2A request has one A2A_INVOCATION event: the call it made.
+            F.anyIf(T.c['A2A_AGENT'], a2a).label('a2a_agent'),
+            F.anyIf(T.c['A2A_METHOD'], a2a).label('a2a_method'),
+            F.anyIf(T.c['A2A_DENIED'], a2a).label('a2a_denied'),
         ]
         stmt = (
             select(T.c['REQUEST_UUID'], *columns)

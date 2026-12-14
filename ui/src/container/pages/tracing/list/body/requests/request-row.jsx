@@ -6,6 +6,7 @@ import {
 } from '@radicalbit/radicalbit-design-system';
 import { RELATIVE_DATE_REFRESH_SECONDS, RELATIVE_DATE_THRESHOLD } from './constants';
 import { CredentialLink } from './entity-links';
+import { a2aCallSummary } from './helpers';
 import RequestIcons from './request-icons';
 import RequestTypeCell from './request-type-cell';
 
@@ -46,10 +47,12 @@ function RequestRow({ request }) {
             </div>
           )}
           title={(
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <strong>{routeName}</strong>
 
               <RequestTypeCell requestType={requestType} />
+
+              <A2aCall request={request} />
             </div>
           )}
           titlePrefix={(
@@ -61,6 +64,25 @@ function RequestRow({ request }) {
         />
       )}
     />
+  );
+}
+
+// The agent and method an A2A request called, and the refusal reason if the gateway refused it.
+function A2aCall({ request }) {
+  const summary = a2aCallSummary(request);
+
+  if (!summary) {
+    return false;
+  }
+
+  const { call, refusal } = summary;
+
+  return (
+    <span className="text-xs">
+      {call}
+
+      {refusal && <span className="text-[var(--coo-error)]">{call ? ` · ${refusal}` : refusal}</span>}
+    </span>
   );
 }
 

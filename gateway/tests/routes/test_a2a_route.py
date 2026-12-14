@@ -16,6 +16,7 @@ from radicalbit_ai_gateway.middleware.exception_handlers import add_exception_ha
 from radicalbit_ai_gateway.models.a2a_admin_dto import (
     A2aAgentDTO,
     A2aKeyUsageDTO,
+    A2aRefusedCallDTO,
     A2aRouteAgentsDTO,
     A2aTaskDetailDTO,
     A2aTaskDTO,
@@ -189,6 +190,64 @@ async def test_tasks_rejects_a_limit_above_100(app, services):
     assert res.status_code == 422
 
 
+async def test_refused_calls_forward_filters_and_paging(app, services):
+    request_uuid = UUID('33333333-3333-3333-3333-333333333333')
+    refused = A2aRefusedCallDTO(
+        timestamp=datetime(2025, 1, 8, 10, 0, tzinfo=timezone.utc),
+        request_uuid=request_uuid,
+        route_name='agents',
+        agent_alias='indexer',
+        method='SendMessage',
+        hops=5,
+        denied='hop_limit',
+        key_uuid=KEY_UUID,
+        key_name='alice',
+        group_uuid=GROUP_UUID,
+        group_name='team',
+    )
+    services.a2a.get_refused_calls = AsyncMock(
+        return_value=Page[A2aRefusedCallDTO].create(
+            [refused], Params(page=2, size=1), total=3
+        )
+    )
+
+    res = await _get(
+        app,
+        '/a2a/refused-calls',
+        {'routes': ['agents', 'other'], 'agent': 'indexer', '_page': 2, '_limit': 1},
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert (body['total'], body['page'], body['size'], body['pages']) == (3, 2, 1, 3)
+    assert body['items'] == [
+        {
+            'timestamp': '2025-01-08T10:00:00Z',
+            'requestUuid': str(request_uuid),
+            'routeName': 'agents',
+            'agentAlias': 'indexer',
+            'method': 'SendMessage',
+            'hops': 5,
+            'denied': 'hop_limit',
+            'keyUuid': str(KEY_UUID),
+            'keyName': 'alice',
+            'groupUuid': str(GROUP_UUID),
+            'groupName': 'team',
+        }
+    ]
+    services.a2a.get_refused_calls.assert_awaited_once_with(
+        project_uuid=PROJECT_UUID,
+        route_names=['agents', 'other'],
+        agent_alias='indexer',
+        params=Params(page=2, size=1),
+    )
+
+
+async def test_refused_calls_reject_a_limit_above_100(app, services):
+    res = await _get(app, '/a2a/refused-calls', {'_limit': 101})
+    assert res.status_code == 422
+
+
 async def test_task_detail_is_served_and_unknown_tasks_are_404(app, services):
     detail = A2aTaskDetailDTO(
         task=TASK,
@@ -268,7 +327,12 @@ async def test_key_usage_forwards_the_window_routes_and_tags(app, services):
 
 @pytest.mark.parametrize(
     'path',
-    ['/a2a/tasks', '/a2a/tasks/agents/indexer/t1', '/usage/a2a/keys'],
+    [
+        '/a2a/tasks',
+        '/a2a/tasks/agents/indexer/t1',
+        '/a2a/refused-calls',
+        '/usage/a2a/keys',
+    ],
 )
 async def test_an_unknown_project_is_404(app, services, path):
     services.project.validate_exists = AsyncMock(

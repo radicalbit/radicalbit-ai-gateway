@@ -5,14 +5,16 @@ import { DATE_FORMAT } from '@Src/constants';
 import { formatInt } from '@Src/helpers/column-formatters';
 import dateFormatter from '@Src/helpers/date-formatter';
 import formatCost from '@Src/helpers/format-cost';
-import { A2A_SEARCH_PARAMS, useGetA2aTaskVertical, useGetA2aTasksVertical } from '@State/a2a/vertical-hooks';
+import { A2A_SEARCH_PARAMS, useGetA2aTaskVertical, useGetA2aTasksTabVertical } from '@State/a2a/vertical-hooks';
 import {
   Board, Button, CopyToClipboard, NewHeader, RelativeDateTime, SectionTitle, Skeleton, Spin, Tag, TextWithBold, Timeline, Void,
 } from '@radicalbit/radicalbit-design-system';
 import { TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { CredentialLink, GroupLink } from '../requests/entity-links';
-import { selectedTask, shortTaskId, taskTimelineItems, toMillis } from './helpers';
+import {
+  selectedRefusedCall, selectedTask, shortTaskId, taskTimelineItems, toMillis,
+} from './helpers';
 import TaskStateTag from './task-state-tag';
 
 const TIME_FORMAT = 'HH:mm:ss';
@@ -20,9 +22,19 @@ const TIME_FORMAT = 'HH:mm:ss';
 function TaskPanel() {
   const [searchParams] = useSearchParams();
 
-  const { data: tasksData } = useGetA2aTasksVertical();
-  const task = selectedTask(tasksData?.items, searchParams.get(A2A_SEARCH_PARAMS.task));
+  const { data: rowsData, refused } = useGetA2aTasksTabVertical();
+  const selection = searchParams.get(A2A_SEARCH_PARAMS.task);
 
+  if (refused) {
+    const call = selectedRefusedCall(rowsData?.items, selection);
+
+    return call ? <RefusedCallDetail call={call} /> : false;
+  }
+
+  return <SelectedTask task={selectedTask(rowsData?.items, selection)} />;
+}
+
+function SelectedTask({ task }) {
   const {
     currentData, data, error, isError, isFetching, isSuccess, refetch,
   } = useGetA2aTaskVertical(task);
@@ -93,6 +105,45 @@ function Header({ task }) {
         />
       )}
     />
+  );
+}
+
+// A refused call has no task, so no timeline nor LLM cost: who called which agent, why it was refused, its request.
+function RefusedCallDetail({ call }) {
+  const {
+    agentAlias, denied, hops, method, ownerGroupName, ownerGroupUuid, ownerKeyName, requestUuid, routeName, updatedAt,
+  } = call;
+
+  return (
+    <section aria-label="Selected refused call" className="flex flex-col gap-4">
+      <NewHeader
+        padding="none"
+        title={(
+          <SectionTitle
+            level={2}
+            subtitle={(
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Caller" textProps={{ type: 'secondary' }} />
+
+                <TextWithBold bold={<GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />} size="small" text="Group" textProps={{ type: 'secondary' }} />
+
+                <TextWithBold bold={routeName} size="small" text="Route" textProps={{ type: 'secondary' }} />
+              </div>
+            )}
+            title={method ? `${agentAlias} · ${method}` : agentAlias}
+            titleSuffix={<TaskStateTag denied={denied} />}
+          />
+        )}
+      />
+
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-2">
+        <TextWithBold bold={formatInt(hops)} size="small" text="Hops" textProps={{ type: 'secondary' }} />
+
+        <TextWithBold bold={<When timestamp={updatedAt} />} size="small" text="Refused" textProps={{ type: 'secondary' }} />
+
+        <RequestLink requestUuid={requestUuid} />
+      </div>
+    </section>
   );
 }
 

@@ -193,6 +193,52 @@ class A2aEventDAO:
         async with self.db.begin_session() as session:
             return list((await session.execute(stmt)).all())
 
+    async def get_refused_calls_paginated(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        agent_alias: str | None,
+        params: Params,
+    ) -> Page[Row[*tuple[Any, ...]]]:
+        """List the A2A invocations the gateway refused that named no task,
+        newest first.
+
+        Such a call would have started a task (a SendMessage without a task
+        id, say), so no task's timeline shows it.
+        """
+        T = self.T
+        conditions: list[ColumnElement[Any]] = [
+            T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value,
+            T.c['PROJECT_UUID'] == str(project_uuid),
+            T.c['A2A_DENIED'] != '',
+            T.c['A2A_TASK_ID'] == '',
+        ]
+        if route_names is not None:
+            conditions.append(T.c['ROUTE_NAME'].in_(route_names))
+        if agent_alias is not None:
+            conditions.append(T.c['A2A_AGENT'] == agent_alias)
+        stmt = (
+            select(
+                T.c['TIMESTAMP'].label('timestamp'),
+                T.c['REQUEST_UUID'].label('request_uuid'),
+                T.c['ROUTE_NAME'].label('route_name'),
+                T.c['A2A_AGENT'].label('agent_alias'),
+                T.c['A2A_METHOD'].label('method'),
+                T.c['A2A_HOPS'].label('hops'),
+                T.c['A2A_DENIED'].label('denied'),
+                T.c['API_KEY_UUID'].label('key_uuid'),
+                T.c['API_KEY_NAME'].label('key_name'),
+                T.c['GROUP_UUID'].label('group_uuid'),
+                T.c['GROUP_NAME'].label('group_name'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            # A total order, so a call never shows up on two pages
+            .order_by(T.c['TIMESTAMP'].desc(), T.c['REQUEST_UUID'].desc())
+        )
+        async with self.db.begin_session() as session:
+            return await apaginate(session, stmt, params, unique=False)
+
     async def get_task_llm_usage(
         self, project_uuid: UUID, task_id: str, since: datetime
     ) -> Row[*tuple[Any, ...]]:

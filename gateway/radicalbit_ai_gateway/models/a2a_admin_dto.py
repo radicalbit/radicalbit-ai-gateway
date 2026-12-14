@@ -84,6 +84,26 @@ class A2aTaskEventDTO(_CamelModel):
     denied: str
 
 
+class A2aRefusedCallDTO(_CamelModel):
+    """One A2A invocation the gateway refused before any task existed.
+
+    ``agent_alias`` is the agent the caller named. Key and group names are
+    the ones the event recorded.
+    """
+
+    timestamp: datetime
+    request_uuid: UUID
+    route_name: str
+    agent_alias: str
+    method: str
+    hops: int
+    denied: str
+    key_uuid: UUID
+    key_name: str
+    group_uuid: UUID
+    group_name: str
+
+
 class A2aTaskLlmUsageDTO(_CamelModel):
     """The LLM requests tagged ``a2a_task_id=<task id>``."""
 

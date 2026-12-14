@@ -1,3 +1,4 @@
+import { A2A_REFUSED_FILTER } from '@State/a2a/helpers';
 import { describe, expect, it } from 'vitest';
 import {
   agentFilterOptions,
@@ -5,8 +6,10 @@ import {
   normalizeTaskState,
   parseTaskSelectionParam,
   refusalLabel,
+  selectedRefusedCall,
   selectedTask,
   shortTaskId,
+  TASK_STATE_OPTIONS,
   taskSelectionParam,
   taskStateColor,
   taskStateLabel,
@@ -246,5 +249,25 @@ describe('isSelectedTask', () => {
     expect(isSelectedTask(task, { routeName: 'support', agentAlias: 'researcher', taskId: 't1' })).toBe(true);
     expect(isSelectedTask(task, { routeName: 'billing', agentAlias: 'researcher', taskId: 't1' })).toBe(false);
     expect(isSelectedTask(task, null)).toBe(false);
+  });
+});
+
+describe('TASK_STATE_OPTIONS', () => {
+  it('ends with the refused calls, which are not a task state', () => {
+    expect(TASK_STATE_OPTIONS.at(-1)).toEqual({ label: 'Refused (no task)', value: A2A_REFUSED_FILTER });
+  });
+});
+
+describe('selectedRefusedCall', () => {
+  const calls = [{ requestUuid: 'a' }, { requestUuid: 'b' }];
+
+  it('selects the call named in the URL, else the first one', () => {
+    expect(selectedRefusedCall(calls, 'b')).toBe(calls[1]);
+    expect(selectedRefusedCall(calls, null)).toBe(calls[0]);
+    expect(selectedRefusedCall(calls, 'agents/indexer/t1')).toBe(calls[0]);
+  });
+
+  it('selects nothing on an empty page', () => {
+    expect(selectedRefusedCall([], 'a')).toBeNull();
   });
 });

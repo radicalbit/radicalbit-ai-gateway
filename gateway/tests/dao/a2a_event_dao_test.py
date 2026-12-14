@@ -193,6 +193,66 @@ class A2aEventDAOTest(DatabaseIntegrationClickhouse):
         ]
         assert (events[0].key_name, events[0].group_name) == ('key-one', 'group-one')
 
+    async def test_refused_calls_are_the_refusals_naming_no_task_newest_first(self):
+        def at(seconds):
+            return BASE_TIME + dt.timedelta(seconds=seconds)
+
+        self.insert(
+            [
+                a2a_event(timestamp=at(0), task_id='', hops=5, denied='hop_limit'),
+                a2a_event(
+                    timestamp=at(2),
+                    task_id='',
+                    method='SendStreamingMessage',
+                    key=KEY_2,
+                    key_name='key-two',
+                    group=GROUP_2,
+                    group_name='group-two',
+                    denied='not_member',
+                ),
+                a2a_event(timestamp=at(1), task_id='', agent='pdf', denied='invalid'),
+                a2a_event(
+                    timestamp=at(3), task_id='', route_name='other', denied='invalid'
+                ),
+                # Refused but naming a task: in that task's timeline
+                a2a_event(task_id='t1', denied='hop_limit'),
+                # Forwarded, other event type, other project
+                a2a_event(task_id=''),
+                a2a_event(task_id='', event_type='MCP_INVOCATION', denied='invalid'),
+                a2a_event(task_id='', project_uuid=PROJECT_B, denied='invalid'),
+            ]
+        )
+
+        async def refused(route_names=None, agent=None, size=50, page=1):
+            res = await self.dao.get_refused_calls_paginated(
+                PROJECT_A, route_names, agent, Params(page=page, size=size)
+            )
+            return res.total, [
+                (r.route_name, r.agent_alias, r.method, r.hops, r.denied, r.key_uuid)
+                for r in res.items
+            ]
+
+        other = ('other', 'indexer', 'SendMessage', 0, 'invalid', KEY_1)
+        member = ('agents', 'indexer', 'SendStreamingMessage', 0, 'not_member', KEY_2)
+        pdf = ('agents', 'pdf', 'SendMessage', 0, 'invalid', KEY_1)
+        hop = ('agents', 'indexer', 'SendMessage', 5, 'hop_limit', KEY_1)
+        assert await refused() == (4, [other, member, pdf, hop])
+        assert await refused(route_names=['agents']) == (3, [member, pdf, hop])
+        assert await refused(agent='indexer') == (3, [other, member, hop])
+        assert await refused(size=2, page=2) == (4, [pdf, hop])
+
+        res = await self.dao.get_refused_calls_paginated(
+            PROJECT_A, None, None, Params(page=1, size=50)
+        )
+        second = res.items[1]
+        assert (
+            second.key_name,
+            second.group_uuid,
+            second.group_name,
+            second.timestamp.replace(tzinfo=dt.timezone.utc),
+        ) == ('key-two', GROUP_2, 'group-two', at(2))
+        assert isinstance(second.request_uuid, uuid.UUID)
+
     async def test_task_llm_usage_sums_the_requests_tagged_with_the_task(self):
         r1, r2 = uuid.uuid4(), uuid.uuid4()
         self.insert(

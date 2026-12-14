@@ -13,6 +13,7 @@ from radicalbit_ai_gateway.models.a2a_admin_dto import (
     A2aAgentCardDTO,
     A2aAgentDTO,
     A2aKeyUsageDTO,
+    A2aRefusedCallDTO,
     A2aRouteAgentsDTO,
     A2aSkillDTO,
     A2aTaskDetailDTO,
@@ -158,6 +159,19 @@ class A2aAdminService:
         )
         items = [_task_dto(*row) for row in page.items]
         return Page[A2aTaskDTO].create(items, params, total=page.total)
+
+    async def get_refused_calls(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        agent_alias: str | None,
+        params: Params,
+    ) -> Page[A2aRefusedCallDTO]:
+        page = await self.event_dao.get_refused_calls_paginated(
+            project_uuid, route_names, agent_alias, params
+        )
+        items = [A2aRefusedCallDTO.model_validate(row._asdict()) for row in page.items]
+        return Page[A2aRefusedCallDTO].create(items, params, total=page.total)
 
     async def get_task_detail(
         self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str

@@ -1,3 +1,5 @@
+import { A2A_REFUSED_FILTER } from '@State/a2a/helpers';
+
 // A2A task states as the gateway stores them (`TASK_STATE_*`), in lifecycle order.
 const TASK_STATES = [
   { value: 'TASK_STATE_SUBMITTED', key: 'submitted', label: 'Submitted' },
@@ -10,7 +12,11 @@ const TASK_STATES = [
   { value: 'TASK_STATE_CANCELED', key: 'canceled', label: 'Canceled' },
 ];
 
-const TASK_STATE_OPTIONS = TASK_STATES.map(({ label, value }) => ({ label, value }));
+// The last option is not a state: it lists the calls refused before any task existed.
+const TASK_STATE_OPTIONS = [
+  ...TASK_STATES.map(({ label, value }) => ({ label, value })),
+  { label: 'Refused (no task)', value: A2A_REFUSED_FILTER },
+];
 
 const STATE_COLORS = {
   submitted: 'blue',
@@ -187,12 +193,16 @@ const isSelectedTask = (task, selected) => !!selected
 
 const taskRowKey = ({ routeName, agentAlias, taskId }) => `${routeName}/${agentAlias}/${taskId}`;
 
+// A refused call has no task: it is named by its request uuid, in the same `task` query param.
+const selectedRefusedCall = (items = [], value = null) => items.find(({ requestUuid }) => requestUuid === value) ?? items[0] ?? null;
+
 export {
   agentFilterOptions,
   isSelectedTask,
   normalizeTaskState,
   parseTaskSelectionParam,
   refusalLabel,
+  selectedRefusedCall,
   selectedTask,
   shortTaskId,
   TASK_STATE_OPTIONS,

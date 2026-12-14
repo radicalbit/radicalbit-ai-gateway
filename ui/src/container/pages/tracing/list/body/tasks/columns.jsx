@@ -45,7 +45,7 @@ const columns = [
     title: 'State',
     dataIndex: 'state',
     align: 'left',
-    render: (state) => <TaskStateTag state={state} />,
+    render: (state, { denied }) => <TaskStateTag denied={denied} state={state} />,
   },
   {
     title: 'Created by',
@@ -72,5 +72,12 @@ const columns = [
     render: (updatedAt) => <Updated updatedAt={updatedAt} />,
   },
 ];
+
+// The same table lists the refused calls: their reason in the State column, their caller and their time.
+const REFUSED_TITLES = { state: 'Reason', ownerKeyName: 'Caller', updatedAt: 'Time' };
+
+const refusedColumns = columns.map((column) => ({ ...column, title: REFUSED_TITLES[column.dataIndex] ?? column.title }));
+
+export { refusedColumns };
 
 export default columns;

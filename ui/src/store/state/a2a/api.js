@@ -25,6 +25,17 @@ export const a2aApiSlice = apiService.injectEndpoints({
       },
     }),
 
+    getA2aRefusedCalls: builder.query({
+      query: ({ projectUuid, routes, agent, page, limit }) => {
+        const params = tasksQueryParams({ routes, agent, page, limit });
+
+        return {
+          url: `/projects/${projectUuid}/a2a/refused-calls?${params.toString()}`,
+          method: 'get',
+        };
+      },
+    }),
+
     getA2aTask: builder.query({
       query: ({ projectUuid, routeName, agentAlias, taskId }) => ({
         url: taskDetailPath({
@@ -37,5 +48,6 @@ export const a2aApiSlice = apiService.injectEndpoints({
 });
 
 export const { useGetA2aAgentsQuery,
+  useGetA2aRefusedCallsQuery,
   useGetA2aTasksQuery,
   useGetA2aTaskQuery } = a2aApiSlice;

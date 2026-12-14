@@ -1,5 +1,8 @@
 import { A2A_TASKS_POLLING_INTERVAL, a2aTasksPageSize } from '@Src/constants';
-import { useGetA2aAgentsQuery, useGetA2aTaskQuery, useGetA2aTasksQuery } from '@State/a2a/api';
+import {
+  useGetA2aAgentsQuery, useGetA2aRefusedCallsQuery, useGetA2aTaskQuery, useGetA2aTasksQuery,
+} from '@State/a2a/api';
+import { isRefusedFilter, refusedCallRow } from '@State/a2a/helpers';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -53,7 +56,36 @@ const useGetA2aTasksVertical = (options) => {
 
   return usePollingWhileHealthy(useGetA2aTasksQuery, {
     projectUuid, routes, agent, state, page, limit: a2aTasksPageSize,
-  }, { skip: !projectUuid, ...options });
+  }, { skip: !projectUuid || isRefusedFilter(state), ...options });
+};
+
+const useGetA2aRefusedCallsVertical = (options) => {
+  const { projectUuid, routes, agent, state, page } = useA2aTaskFilters();
+
+  return usePollingWhileHealthy(useGetA2aRefusedCallsQuery, {
+    projectUuid, routes, agent, page, limit: a2aTasksPageSize,
+  }, { skip: !projectUuid || !isRefusedFilter(state), ...options });
+};
+
+// The rows of the A2A Tasks tab: its tasks or, with the Refused state filter, the refused calls as task rows.
+const useGetA2aTasksTabVertical = () => {
+  const { state } = useA2aTaskFilters();
+  const refused = isRefusedFilter(state);
+
+  const tasks = useGetA2aTasksVertical();
+  const calls = useGetA2aRefusedCallsVertical();
+
+  const callsData = calls.data;
+  const callRowsData = useMemo(
+    () => callsData && { ...callsData, items: (callsData.items ?? []).map(refusedCallRow) },
+    [callsData],
+  );
+
+  if (refused) {
+    return { ...calls, data: callRowsData, refused };
+  }
+
+  return { ...tasks, refused };
 };
 
 // `task` is the selected task: its `routeName`, `agentAlias` and `taskId`.
@@ -72,5 +104,6 @@ export {
   useA2aTaskFilters,
   useGetA2aAgentsVertical,
   useGetA2aTaskVertical,
+  useGetA2aTasksTabVertical,
   useGetA2aTasksVertical,
 };

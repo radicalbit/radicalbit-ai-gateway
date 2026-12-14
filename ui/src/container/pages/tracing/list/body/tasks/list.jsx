@@ -1,22 +1,45 @@
-import { A2A_SEARCH_PARAMS, useGetA2aTasksVertical } from '@State/a2a/vertical-hooks';
+import { A2A_SEARCH_PARAMS, useGetA2aTasksTabVertical } from '@State/a2a/vertical-hooks';
 import {
   Board, DataTable, NewHeader, SectionTitle,
 } from '@radicalbit/radicalbit-design-system';
 import { useSearchParams } from 'react-router-dom';
-import columns from './columns';
+import columns, { refusedColumns } from './columns';
 import {
-  isSelectedTask, selectedTask, taskRowKey, taskSelectionParam,
+  isSelectedTask, selectedRefusedCall, selectedTask, taskRowKey, taskSelectionParam,
 } from './helpers';
+
+// The tasks, or with the Refused state filter the calls refused before any task existed, selected by request.
+const TASKS_VIEW = {
+  title: 'A2A Tasks',
+  unit: ['task', 'tasks'],
+  columns,
+  rowKey: taskRowKey,
+  selected: selectedTask,
+  isSelected: isSelectedTask,
+  selectionParam: taskSelectionParam,
+};
+
+const REFUSED_VIEW = {
+  title: 'Refused calls',
+  subtitle: 'Refused by the gateway before any task was created',
+  unit: ['refused call', 'refused calls'],
+  columns: refusedColumns,
+  rowKey: 'requestUuid',
+  selected: selectedRefusedCall,
+  isSelected: (call, selected) => !!selected && call.requestUuid === selected.requestUuid,
+  selectionParam: ({ requestUuid }) => requestUuid,
+};
 
 function TasksList() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data } = useGetA2aTasksVertical();
+  const { data, refused } = useGetA2aTasksTabVertical();
   const items = data?.items ?? [];
   const total = data?.total;
 
-  const selected = selectedTask(items, searchParams.get(A2A_SEARCH_PARAMS.task));
-  const totalLabel = total === 1 ? '1 task' : `${total} tasks`;
+  const view = refused ? REFUSED_VIEW : TASKS_VIEW;
+  const selected = view.selected(items, searchParams.get(A2A_SEARCH_PARAMS.task));
+  const totalLabel = `${total} ${total === 1 ? view.unit[0] : view.unit[1]}`;
 
   const handleOnTableChange = (pagination) => {
     setSearchParams((prev) => {
@@ -26,17 +49,17 @@ function TasksList() {
     });
   };
 
-  const handleOnRow = (task) => ({
+  const handleOnRow = (row) => ({
     onClick: () => {
       setSearchParams((prev) => {
-        prev.set(A2A_SEARCH_PARAMS.task, taskSelectionParam(task));
+        prev.set(A2A_SEARCH_PARAMS.task, view.selectionParam(row));
         return prev;
       });
     },
   });
 
-  const handleOnRowClassName = (task) => {
-    if (isSelectedTask(task, selected)) {
+  const handleOnRowClassName = (row) => {
+    if (view.isSelected(row, selected)) {
       return DataTable.ROW_PRIMARY_LIGHT;
     }
 
@@ -49,14 +72,14 @@ function TasksList() {
         <NewHeader
           details={{ one: <div className="text-xs">{totalLabel}</div> }}
           padding="none"
-          title={<SectionTitle title="A2A Tasks" />}
+          title={<SectionTitle subtitle={view.subtitle} title={view.title} />}
         />
       )}
       headerProps={{ divider: true, padding: 'compact' }}
       main={(
         <DataTable
           clickable
-          columns={columns}
+          columns={view.columns}
           dataSource={items}
           onChange={handleOnTableChange}
           onRow={handleOnRow}
@@ -68,7 +91,7 @@ function TasksList() {
             total,
           }}
           rowClassName={handleOnRowClassName}
-          rowKey={taskRowKey}
+          rowKey={view.rowKey}
           size="small"
         />
       )}

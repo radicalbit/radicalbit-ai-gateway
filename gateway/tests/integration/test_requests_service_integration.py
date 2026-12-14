@@ -414,6 +414,44 @@ class TestRequestsServiceIntegration(DatabaseIntegrationClickhouse):
         assert self._lit(rows[dark].icons) == set()
         assert rows[dark].total_tokens == 5
 
+    async def test_an_a2a_row_carries_its_call_and_its_refusal(self):
+        forwarded, refused, llm = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        self.insert(
+            [
+                _request(forwarded, request_type=RequestType.A2A),
+                _request(refused, request_type=RequestType.A2A),
+                _request(llm),
+            ]
+        )
+        self.insert(
+            [
+                _event(
+                    forwarded,
+                    'A2A_INVOCATION',
+                    a2a_agent='indexer',
+                    a2a_method='SendMessage',
+                ),
+                _event(
+                    refused,
+                    'A2A_INVOCATION',
+                    a2a_agent='coordinator',
+                    a2a_method='GetTask',
+                    a2a_denied='hop_limit',
+                ),
+                _event(llm, 'MODEL_INVOCATION'),
+            ]
+        )
+
+        rows = {row.request_uuid: row for row in (await self._list()).items}
+
+        def a2a(row):
+            return (row.a2a_agent, row.a2a_method, row.a2a_denied)
+
+        assert a2a(rows[forwarded]) == ('indexer', 'SendMessage', None)
+        assert a2a(rows[refused]) == ('coordinator', 'GetTask', 'hop_limit')
+        assert a2a(rows[llm]) == (None, None, None)
+        assert rows[refused].model_dump(by_alias=True)['a2aDenied'] == 'hop_limit'
+
     async def test_a_page_costs_one_events_query_and_one_trace_query(self):
         # Five requests on five different days.
         seeds = [(uuid.uuid4(), T0 - dt.timedelta(days=i)) for i in range(5)]

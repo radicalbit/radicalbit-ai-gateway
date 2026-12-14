@@ -220,6 +220,49 @@ async def test_task_detail_joins_events_and_llm_usage_since_before_creation():
     )
 
 
+async def test_refused_calls_rows_become_dtos_in_the_dao_page_envelope():
+    service = _service()
+    params = Params(page=2, size=1)
+    request_uuid = uuid4()
+    row = SimpleNamespace(
+        timestamp=CREATED,
+        request_uuid=request_uuid,
+        route_name='agents',
+        agent_alias='indexer',
+        method='SendMessage',
+        hops=5,
+        denied='hop_limit',
+        key_uuid=KEY_UUID,
+        key_name='bob',
+        group_uuid=GROUP_UUID,
+        group_name='team',
+    )
+    row._asdict = lambda: dict(vars(row))
+    service.event_dao.get_refused_calls_paginated = AsyncMock(
+        return_value=Page.create([row], params, total=3)
+    )
+
+    res = await service.get_refused_calls(PROJECT_UUID, ['agents'], 'indexer', params)
+
+    assert (res.total, res.page, res.size) == (3, 2, 1)
+    assert res.items[0].model_dump(by_alias=True) == {
+        'timestamp': CREATED,
+        'requestUuid': request_uuid,
+        'routeName': 'agents',
+        'agentAlias': 'indexer',
+        'method': 'SendMessage',
+        'hops': 5,
+        'denied': 'hop_limit',
+        'keyUuid': KEY_UUID,
+        'keyName': 'bob',
+        'groupUuid': GROUP_UUID,
+        'groupName': 'team',
+    }
+    service.event_dao.get_refused_calls_paginated.assert_awaited_once_with(
+        PROJECT_UUID, ['agents'], 'indexer', params
+    )
+
+
 async def test_task_detail_of_an_unknown_task_is_not_found():
     service = _service()
     service.task_dao.get_with_owner_names = AsyncMock(return_value=None)

@@ -10,6 +10,7 @@ from fastapi_pagination import Page, Params
 
 from radicalbit_ai_gateway.models.a2a_admin_dto import (
     A2aKeyUsageDTO,
+    A2aRefusedCallDTO,
     A2aRouteAgentsDTO,
     A2aTaskDetailDTO,
     A2aTaskDTO,
@@ -70,6 +71,26 @@ class A2aAdminRoute:
                 route_names=routes,
                 agent_alias=agent,
                 state=state,
+                params=Params(page=_page, size=_limit),
+            )
+
+        @router.get(
+            '/projects/{project_uuid}/a2a/refused-calls',
+            status_code=200,
+            response_model=Page[A2aRefusedCallDTO],
+        )
+        async def get_a2a_refused_calls(
+            project_uuid: UUID,
+            routes: Annotated[list[str] | None, Query()] = None,
+            agent: str | None = None,
+            _page: Annotated[int, Query(ge=1)] = 1,
+            _limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        ):
+            await project_service.validate_exists(project_uuid)
+            return await a2a_admin_service.get_refused_calls(
+                project_uuid=project_uuid,
+                route_names=routes,
+                agent_alias=agent,
                 params=Params(page=_page, size=_limit),
             )
 
