@@ -262,12 +262,13 @@ def _trace_coroutine(
             _record_error(span, e)
             raise
         else:
-            _record(span, ENTITY_OUTPUT, result)
             if isinstance(result, _SentLater):
-                # The response is sent after this returns: the span ends
-                # when it is done.
+                # The response is sent after this returns: the span records
+                # it and ends when it is done.
                 _end_span_when_sent(span, result)
                 handed_over = True
+            else:
+                _record(span, ENTITY_OUTPUT, result)
             return result
         finally:
             if handed_over:
@@ -407,8 +408,9 @@ class _SentLater(Protocol):
 
 
 def _end_span_when_sent(span: trace.Span, response: _SentLater) -> None:
-    """Iterate the body of ``response`` with ``span`` current. End ``span``
-    when the response is done.
+    """Iterate the body of ``response`` with ``span`` current. Record
+    ``response`` as the span's output and end ``span`` when the response is
+    done, so a response that collects what it sent can show it.
 
     Call it while ``span`` is current: the body is iterated in this context,
     so the body's spans are its children.
@@ -439,6 +441,7 @@ def _end_span_when_sent(span: trace.Span, response: _SentLater) -> None:
             if aclose is not None:
                 await aclose()
         finally:
+            _record(span, ENTITY_OUTPUT, response)
             span.end()
 
     response.when_sent(end)

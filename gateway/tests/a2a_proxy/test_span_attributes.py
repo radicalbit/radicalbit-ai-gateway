@@ -289,6 +289,24 @@ async def test_a_streamed_call_records_the_last_state_on_both_spans(
     assert spans[span].status.status_code is not StatusCode.ERROR
 
 
+async def test_a_streamed_call_records_the_events_out(span_collector: Any):
+    spans = await _streamed_spans(SlowStream(), span_collector)
+
+    assert [event['result'] for event in _io(spans[AGENT_SPAN], 'output')] == [
+        status_update('t1', 'c1', WORKING),
+        status_update('t1', 'c1', COMPLETED),
+    ]
+
+
+async def test_a_broken_stream_records_its_error_event_out(span_collector: Any):
+    gate = asyncio.Event()
+    gate.set()
+    spans = await _streamed_spans(GatedStream(gate, fail=True), span_collector)
+
+    *_, last = _io(spans[AGENT_SPAN], 'output')
+    assert last['error']['message'] == "Upstream agent 'indexer' stream interrupted"
+
+
 async def test_a_broken_stream_fails_both_spans(span_collector: Any):
     gate = asyncio.Event()
     gate.set()

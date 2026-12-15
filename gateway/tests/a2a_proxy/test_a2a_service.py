@@ -182,7 +182,7 @@ async def test_a_stream_is_relayed_with_the_sse_headers():
     async def chunks():
         yield b'data: {}\n\n'
 
-    stream = A2aUpstreamStream(chunks(), 200, {'a2a-version': '1.0'})
+    stream = A2aUpstreamStream(chunks(), 200, {'a2a-version': '1.0'}, [])
     upstream.send = AsyncMock(return_value=stream)
 
     result = await _dispatch(rpc('SendStreamingMessage', send_params()), upstream)

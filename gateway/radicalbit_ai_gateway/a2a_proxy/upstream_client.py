@@ -59,7 +59,8 @@ class A2aUpstreamStream:
 
     The call's span ends with it, as with a streaming response (see
     ``tracing``): whoever sends it calls ``sent`` once it is done, however it
-    ends.
+    ends. The span then records the JSON-RPC payloads of the events relayed,
+    in order, as its output (``to_json``).
     """
 
     def __init__(
@@ -67,11 +68,16 @@ class A2aUpstreamStream:
         body_iterator: AsyncIterable[bytes],
         status_code: int,
         headers: dict[str, str],
+        payloads: list[Any],
     ) -> None:
         self.body_iterator = body_iterator
         self.status_code = status_code
         self.headers = headers
+        self.payloads = payloads
         self._when_sent: tuple[Callable[[], Awaitable[None]], ...] = ()
+
+    def to_json(self) -> object:
+        return self.payloads
 
     def when_sent(self, callback: Callable[[], Awaitable[None]]) -> None:
         self._when_sent = (*self._when_sent, callback)
@@ -200,9 +206,13 @@ class A2aUpstreamClient:
         breaks ends with a JSON-RPC error event.
         """
 
+        payloads: list[Any] = []
+
         async def observe(data: str) -> None:
             try:
-                await on_payload(json.loads(data))
+                payload = json.loads(data)
+                payloads.append(payload)
+                await on_payload(payload)
             except Exception:
                 # A bad event or a store failure must not cut the stream.
                 logger.exception(
@@ -233,7 +243,7 @@ class A2aUpstreamClient:
 
         body = chunks()
         stream = A2aUpstreamStream(
-            body, response.status_code, response_headers(response.headers)
+            body, response.status_code, response_headers(response.headers), payloads
         )
         # A client that leaves mid-stream leaves the body suspended: closing
         # it closes the upstream.
