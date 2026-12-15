@@ -58,12 +58,12 @@ class Event(ClickHouseBaseTable):
     mcp_alias = Column('MCP_ALIAS', LowCardinality(String), default='')
     mcp_target = Column('MCP_TARGET', String, default='')
     a2a_method = Column('A2A_METHOD', String, default='')
-    a2a_agent = Column('A2A_AGENT', String, default='')
+    a2a_agent = Column('A2A_AGENT', LowCardinality(String), default='')
     a2a_task_id = Column('A2A_TASK_ID', String, default='')
     a2a_context_id = Column('A2A_CONTEXT_ID', String, default='')
     a2a_state = Column('A2A_STATE', String, default='')
     a2a_hops = Column('A2A_HOPS', UInt16, default=0)
-    a2a_denied = Column('A2A_DENIED', String, default='')
+    a2a_denied = Column('A2A_DENIED', LowCardinality(String), default='')
     __table_args__ = (
         MergeTree(
             partition_by=func.toDate(

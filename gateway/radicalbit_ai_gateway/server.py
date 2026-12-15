@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 from typing_extensions import override
 
+from radicalbit_ai_gateway.a2a_proxy.upstream_client import A2aUpstreamClient
 from radicalbit_ai_gateway.alerting.alert_dispatch import AlertDispatcher
 from radicalbit_ai_gateway.alerting.alert_store import build_alert_store
 from radicalbit_ai_gateway.alerting.alert_window_scheduler import (
@@ -29,7 +30,6 @@ from radicalbit_ai_gateway.alerting.alert_window_scheduler import (
 )
 from radicalbit_ai_gateway.auth.api_key_validator import ApiKeyValidator
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
-from radicalbit_ai_gateway.db.dao.a2a_event_dao import A2aEventDAO
 from radicalbit_ai_gateway.db.dao.a2a_task_dao import A2aTaskDAO
 from radicalbit_ai_gateway.db.dao.alert_dao import AlertDAO
 from radicalbit_ai_gateway.db.dao.alert_rule_dao import AlertRuleDAO
@@ -69,7 +69,7 @@ from radicalbit_ai_gateway.models.project_dto import ProjectOut
 from radicalbit_ai_gateway.models.project_entry import ProjectEntry
 from radicalbit_ai_gateway.plugins.loader import discover_plugins, init_plugins
 from radicalbit_ai_gateway.prompt_manager import PromptManager
-from radicalbit_ai_gateway.routes.a2a_route import A2aAdminRoute
+from radicalbit_ai_gateway.routes.a2a_task_route import A2aTaskRoute
 from radicalbit_ai_gateway.routes.alert_rule_route import AlertRuleRoute
 from radicalbit_ai_gateway.routes.configs_route import ConfigsRoute, ConfigsRouteConfig
 from radicalbit_ai_gateway.routes.dashboard_route import DashboardRoute
@@ -81,9 +81,10 @@ from radicalbit_ai_gateway.routes.secrets_route import SecretsRoute, SecretsRout
 from radicalbit_ai_gateway.routes.tag_route import TagRoute
 from radicalbit_ai_gateway.routes.tracing_route import TracingRoute
 from radicalbit_ai_gateway.routes.usage_route import UsageRoute
-from radicalbit_ai_gateway.services.a2a_admin_service import A2aAdminService
 from radicalbit_ai_gateway.services.a2a_catalog_service import A2aCatalogService
 from radicalbit_ai_gateway.services.a2a_service import A2aService
+from radicalbit_ai_gateway.services.a2a_task_service import A2aTaskService
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.alert_rule_service import AlertRuleService
 from radicalbit_ai_gateway.services.api_key_security import ApiKeySecurity
 from radicalbit_ai_gateway.services.config_generator_service import (
@@ -183,6 +184,7 @@ project_budget_limit_dao = ProjectBudgetLimitDAO(database)
 event_dao = EventDAO(ch_database)
 request_event_dao = RequestEventDAO(ch_database)
 otel_traces_dao = OtelTracesDAO(ch_database)
+a2a_task_dao = A2aTaskDAO(database)
 api_key_security = ApiKeySecurity()
 
 project_configs: dict[str, ProjectEntry] = {}
@@ -227,12 +229,17 @@ mcp_usage_service = McpUsageService(
     key_service=key_service,
     group_service=group_service,
 )
-a2a_service = A2aService(task_dao=A2aTaskDAO(database))
-a2a_catalog_service = A2aCatalogService()
-a2a_admin_service = A2aAdminService(
-    task_dao=A2aTaskDAO(database),
-    event_dao=A2aEventDAO(ch_database),
+a2a_upstream_client = A2aUpstreamClient()
+a2a_service = A2aService(task_dao=a2a_task_dao, upstream_client=a2a_upstream_client)
+a2a_catalog_service = A2aCatalogService(upstream_client=a2a_upstream_client)
+a2a_task_service = A2aTaskService(
+    task_dao=a2a_task_dao,
+    event_dao=event_dao,
+    request_event_dao=request_event_dao,
     catalog=a2a_catalog_service,
+)
+a2a_usage_service = A2aUsageService(
+    event_dao=event_dao,
     key_service=key_service,
     group_service=group_service,
 )
@@ -433,6 +440,7 @@ app.include_router(
         request_event_service=request_event_service,
         project_service=project_service,
         mcp_usage_service=mcp_usage_service,
+        a2a_usage_service=a2a_usage_service,
     ),
     prefix=prefix,
 )
@@ -462,12 +470,13 @@ app.include_router(
         event_service=event_service,
         project_service=project_service,
         mcp_usage_service=mcp_usage_service,
+        a2a_usage_service=a2a_usage_service,
     ),
     prefix=prefix,
 )
 app.include_router(
-    A2aAdminRoute.get_a2a_admin_router(
-        a2a_admin_service=a2a_admin_service,
+    A2aTaskRoute.get_a2a_task_router(
+        a2a_task_service=a2a_task_service,
         project_service=project_service,
     ),
     prefix=prefix,

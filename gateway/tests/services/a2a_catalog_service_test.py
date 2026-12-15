@@ -1,11 +1,10 @@
 import httpx
 import pytest
 
+from radicalbit_ai_gateway.a2a_proxy.errors import A2aUpstreamError
+from radicalbit_ai_gateway.a2a_proxy.upstream_client import A2aUpstreamClient
 from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
-from radicalbit_ai_gateway.services.a2a_catalog_service import (
-    A2aAgentUnreachableError,
-    A2aCatalogService,
-)
+from radicalbit_ai_gateway.services.a2a_catalog_service import A2aCatalogService
 
 BASE_URL = 'http://gw.test/'
 INDEXER = A2aAgent(
@@ -75,11 +74,11 @@ def upstream() -> Upstream:
 
 @pytest.fixture
 def service(upstream) -> A2aCatalogService:
-    return A2aCatalogService(http_client_factory=upstream.client)
+    return A2aCatalogService(A2aUpstreamClient(http_client_factory=upstream.client))
 
 
 def test_agent_rpc_url():
-    url = A2aCatalogService().agent_rpc_url(BASE_URL, 'proj', 'agents', 'indexer')
+    url = A2aCatalogService.agent_rpc_url(BASE_URL, 'proj', 'agents', 'indexer')
     assert url == 'http://gw.test/proj/agents/a2a/agents/indexer'
 
 
@@ -119,7 +118,7 @@ async def test_interface_without_binding_counts_as_jsonrpc(service):
 
 
 async def test_unreachable_agent_raises(service):
-    with pytest.raises(A2aAgentUnreachableError, match="'ghost' unreachable"):
+    with pytest.raises(A2aUpstreamError, match="'ghost' unreachable"):
         await service.card(BASE_URL, 'proj', 'agents', GHOST)
 
 
@@ -136,8 +135,8 @@ async def test_bad_upstream_card_is_unreachable(response):
     def client() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response))
 
-    service = A2aCatalogService(http_client_factory=client)
-    with pytest.raises(A2aAgentUnreachableError):
+    service = A2aCatalogService(A2aUpstreamClient(http_client_factory=client))
+    with pytest.raises(A2aUpstreamError):
         await service.card(BASE_URL, 'proj', 'agents', INDEXER)
 
 
@@ -155,16 +154,20 @@ async def test_upstream_card_is_cached_per_project(service, upstream):
 
 
 async def test_expired_card_is_fetched_again(upstream):
-    service = A2aCatalogService(http_client_factory=upstream.client, ttl_seconds=0)
+    service = A2aCatalogService(
+        A2aUpstreamClient(http_client_factory=upstream.client), ttl_seconds=0
+    )
     await service.card(BASE_URL, 'proj', 'agents', INDEXER)
     await service.card(BASE_URL, 'proj', 'agents', INDEXER)
     assert len(upstream.requests) == 2
 
 
 async def _catalog(service, tag=None, skill=None, name=None):
-    return await service.catalog(
+    """Return the catalog as the endpoint answers it, in JSON."""
+    catalog = await service.catalog(
         BASE_URL, 'proj', 'agents', [INDEXER, PDF, GHOST], tag, skill, name
     )
+    return catalog.model_dump(mode='json')
 
 
 async def test_catalog_lists_cards_and_reports_unreachable_agents(service):

@@ -196,8 +196,20 @@ class A2aError(AppError):
     answers these as JSON-RPC errors over HTTP 200 instead.
     """
 
-    def __init__(self, message: str, status_code: int, *, code: str):
-        super().__init__(client_message=message, status_code=status_code, code=code)
+    def __init__(
+        self,
+        message: str,
+        status_code: int,
+        *,
+        code: str | None = None,
+        log_message: str | None = None,
+    ):
+        super().__init__(
+            client_message=message,
+            status_code=status_code,
+            code=code,
+            log_message=log_message,
+        )
 
 
 class GuardrailError(AppError):

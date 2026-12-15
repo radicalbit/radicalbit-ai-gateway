@@ -1,4 +1,5 @@
-"""JSON-RPC framing and A2A 1.0 wire-shape helpers, on raw dicts.
+"""A2A 1.0 wire-shape helpers, on raw dicts. The JSON-RPC framing itself is
+shared with MCP (``utils.jsonrpc``).
 
 The gateway works on raw JSON so it tolerates agents built with any A2A SDK.
 Codes and shapes verified against a2a-sdk 1.4.1:
@@ -17,10 +18,8 @@ Codes and shapes verified against a2a-sdk 1.4.1:
 from typing import Any
 
 from radicalbit_ai_gateway.models.a2a_task import A2aTaskUpdate
+from radicalbit_ai_gateway.utils.jsonrpc import RequestId, is_valid_request_id
 
-INVALID_REQUEST = -32600
-INTERNAL_ERROR = -32603
-PARSE_ERROR = -32700
 # Gateway-defined, in the server error range (-32000..-32099).
 HOP_LIMIT_EXCEEDED = -32099
 
@@ -39,28 +38,18 @@ PUSH_CONFIG_METHODS = frozenset(
 # lister their creator.
 TASK_RESULT_METHODS = SEND_METHODS | TASK_ID_METHODS
 
-RequestId = str | int | None
 
-
-def error_response(request_id: RequestId, code: int, message: str) -> dict[str, Any]:
-    return {
-        'jsonrpc': '2.0',
-        'id': request_id,
-        'error': {'code': code, 'message': message},
-    }
-
-
-def request_id_of(body: Any) -> RequestId:
+def request_id_of(body: Any) -> RequestId | None:
     """Return the request's ``id``, None if it has no valid one."""
     if isinstance(body, dict):
         request_id = body.get('id')
-        if isinstance(request_id, str | int) and not isinstance(request_id, bool):
+        if is_valid_request_id(request_id):
             return request_id
     return None
 
 
 def referenced_task_id(method: str, params: dict[str, Any]) -> str | None:
-    """Return the existing task a request targets, which the caller must own."""
+    """Return the existing task a request names, if any."""
     if method in SEND_METHODS:
         message = params.get('message')
         if not isinstance(message, dict):

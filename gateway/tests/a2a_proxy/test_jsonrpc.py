@@ -81,11 +81,3 @@ def test_referenced_task_id(method, params, expected):
 )
 def test_task_updates(result, expected):
     assert jsonrpc.task_updates(result) == expected
-
-
-def test_error_response():
-    assert jsonrpc.error_response(3, jsonrpc.HOP_LIMIT_EXCEEDED, 'Too deep') == {
-        'jsonrpc': '2.0',
-        'id': 3,
-        'error': {'code': -32099, 'message': 'Too deep'},
-    }

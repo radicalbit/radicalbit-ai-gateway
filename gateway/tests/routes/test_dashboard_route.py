@@ -67,6 +67,7 @@ from radicalbit_ai_gateway.models.routing import (
 )
 from radicalbit_ai_gateway.prompt_manager import PromptManager
 from radicalbit_ai_gateway.routes.dashboard_route import DashboardRoute
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.event_service import EventService
 from radicalbit_ai_gateway.services.mcp_usage_service import McpUsageService
 from radicalbit_ai_gateway.services.project_service import ProjectService
@@ -92,12 +93,14 @@ class TestDashboardRoute(unittest.TestCase):
         )
         cls.project_service: ProjectService = MagicMock(spec_set=ProjectService)
         cls.mcp_usage_service: McpUsageService = MagicMock(spec_set=McpUsageService)
+        cls.a2a_usage_service: A2aUsageService = MagicMock(spec_set=A2aUsageService)
         os.environ['ENABLED_PLUGINS'] = 'registry_oidc_auth,keycloak_idp'
         router = DashboardRoute.get_dashboard_router(
             event_service=cls.event_service,
             request_event_service=cls.request_event_service,
             project_service=cls.project_service,
             mcp_usage_service=cls.mcp_usage_service,
+            a2a_usage_service=cls.a2a_usage_service,
         )
         app = FastAPI(title='AI Gateway', debug=True)
         add_exception_handler(app, GatewayError, gateway_exception_handler)
@@ -707,12 +710,14 @@ class TestDashboardRouteNoActiveConfig(unittest.TestCase):
         )
         cls.project_service: ProjectService = MagicMock(spec_set=ProjectService)
         cls.mcp_usage_service: McpUsageService = MagicMock(spec_set=McpUsageService)
+        cls.a2a_usage_service: A2aUsageService = MagicMock(spec_set=A2aUsageService)
         os.environ['ENABLED_PLUGINS'] = 'registry_oidc_auth,keycloak_idp'
         router = DashboardRoute.get_dashboard_router(
             event_service=cls.event_service,
             request_event_service=cls.request_event_service,
             project_service=cls.project_service,
             mcp_usage_service=cls.mcp_usage_service,
+            a2a_usage_service=cls.a2a_usage_service,
         )
         app = FastAPI(title='AI Gateway', debug=True)
         add_exception_handler(app, GatewayError, gateway_exception_handler)

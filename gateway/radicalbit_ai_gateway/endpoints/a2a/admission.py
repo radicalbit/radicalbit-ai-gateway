@@ -1,6 +1,6 @@
 """What A2A's admission keeps of its own on the shared path (see
-``AdmissionRules``): an unknown route answers 404 after auth, and a key not
-bound to the route answers 403.
+``AdmissionRules``): the request is attributed before any check, an unknown
+route answers 404 after auth, and a key not bound to the route answers 403.
 """
 
 from fastapi import Request
@@ -11,13 +11,8 @@ from radicalbit_ai_gateway.endpoints.common.admission import (
     Authenticate,
 )
 from radicalbit_ai_gateway.gateway_route.route import GatewayRoute
-from radicalbit_ai_gateway.models.project_entry import ProjectEntry
+from radicalbit_ai_gateway.services.a2a_service import A2aService
 from radicalbit_ai_gateway.utils.exceptions import A2aError
-
-
-def project_entry(request: Request, project_name: str) -> ProjectEntry | None:
-    entry: object = request.app.state.project_configs.get(project_name)
-    return entry if isinstance(entry, ProjectEntry) else None
 
 
 class A2aAdmissionRules(AdmissionRules):
@@ -27,9 +22,23 @@ class A2aAdmissionRules(AdmissionRules):
     # gateway: reading them on every call would change nothing it is allowed.
     project_limits = False
 
-    def __init__(self, project_name: str, route_name: str):
+    def __init__(self, service: A2aService, project_name: str, route_name: str):
+        self._service = service
         self.project_name = project_name
         self.route_name = route_name
+        self.project_uuid = ''
+
+    @override
+    def opened(
+        self,
+        request: Request,
+        route_key: str | None,
+        route: GatewayRoute | None,
+        request_uuid: str,
+    ) -> None:
+        self.project_uuid = self._service.open(
+            request, self.project_name, self.route_name, request_uuid
+        )
 
     @override
     async def unknown_route(
@@ -37,8 +46,7 @@ class A2aAdmissionRules(AdmissionRules):
     ) -> Exception:
         # Authenticated first: an unknown route is told only to a caller
         # with a valid key.
-        entry = project_entry(request, self.project_name)
-        await authenticate(request, str(entry.uuid) if entry else '', self.project_name)
+        await authenticate(request, self.project_uuid, self.project_name)
         return A2aError(
             f"Unknown project or route: '{self.project_name}/{self.route_name}'",
             404,

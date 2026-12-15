@@ -104,7 +104,7 @@ def test_an_a2a_invocation_writes_its_columns(buffer):
                 A2A_CONTEXT_ID='ctx-1',
                 A2A_STATE='TASK_STATE_WORKING',
                 A2A_HOPS=2,
-                A2A_DENIED='not_owned',
+                A2A_DENIED='hop_limit',
             )
         ]
     )
@@ -116,7 +116,7 @@ def test_an_a2a_invocation_writes_its_columns(buffer):
     assert row['A2A_CONTEXT_ID'] == 'ctx-1'
     assert row['A2A_STATE'] == 'TASK_STATE_WORKING'
     assert row['A2A_HOPS'] == 2
-    assert row['A2A_DENIED'] == 'not_owned'
+    assert row['A2A_DENIED'] == 'hop_limit'
 
 
 def test_an_event_without_the_a2a_fields_writes_the_empty_defaults(buffer):

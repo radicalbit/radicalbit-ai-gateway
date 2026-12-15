@@ -550,6 +550,10 @@ def get_sample_event(
     mcp_target: str = '',
     a2a_method: str = '',
     a2a_agent: str = '',
+    a2a_task_id: str = '',
+    a2a_context_id: str = '',
+    a2a_state: str = '',
+    a2a_hops: int = 0,
     a2a_denied: str = '',
     **kwargs,
 ) -> Event:
@@ -602,6 +606,10 @@ def get_sample_event(
         mcp_target=mcp_target,
         a2a_method=a2a_method,
         a2a_agent=a2a_agent,
+        a2a_task_id=a2a_task_id,
+        a2a_context_id=a2a_context_id,
+        a2a_state=a2a_state,
+        a2a_hops=a2a_hops,
         a2a_denied=a2a_denied,
     )
 

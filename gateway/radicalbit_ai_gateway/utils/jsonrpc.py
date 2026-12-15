@@ -1,11 +1,13 @@
-"""JSON-RPC 2.0 framing helpers for the inbound MCP endpoint.
+"""JSON-RPC 2.0 framing helpers for the inbound JSON-RPC endpoints, MCP's and
+A2A's.
 
-Protocol-level failures are carried as JSON-RPC ``error`` objects (usually
-over HTTP 200); only envelope problems the gateway cannot attribute to a
-well-formed request (parse / invalid request) travel over HTTP 400.
+Protocol-level failures are carried as JSON-RPC ``error`` objects. Which of
+them travel over HTTP 200 is each endpoint's rule: MCP answers an envelope it
+cannot attribute to a well-formed request (parse / invalid request) over HTTP
+400, A2A answers every failure over HTTP 200.
 """
 
-from typing import Any
+from typing import Any, TypeGuard
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -16,7 +18,7 @@ INTERNAL_ERROR = -32603
 RequestId = str | int
 
 
-def is_valid_request_id(request_id: Any) -> bool:
+def is_valid_request_id(request_id: Any) -> TypeGuard[RequestId]:
     """Check the JSON-RPC request ``id``: string or integer, never null."""
     return isinstance(request_id, RequestId) and not isinstance(request_id, bool)
 

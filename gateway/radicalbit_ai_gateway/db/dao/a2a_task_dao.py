@@ -16,8 +16,8 @@ from radicalbit_ai_gateway.models.a2a_task import A2aTaskOwner, A2aTaskUpdate
 
 
 class A2aTaskDAO:
-    def __init__(self, db: Database) -> None:
-        self.db = db
+    def __init__(self, database: Database):
+        self.db = database
 
     async def get(
         self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
@@ -141,6 +141,8 @@ class A2aTaskDAO:
         updated first.
         """
         stmt = self._with_owner_names().where(A2aTask.project_uuid == project_uuid)
+        # Plain ifs: filter_if takes single-entity statements, not this
+        # three-column select
         if route_names is not None:
             stmt = stmt.where(A2aTask.route_name.in_(route_names))
         if agent_alias is not None:

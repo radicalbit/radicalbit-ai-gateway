@@ -11,6 +11,7 @@ from typing_extensions import override
 
 from radicalbit_ai_gateway.db.models.event import CostData, DetailedCostBreakdown
 from radicalbit_ai_gateway.middleware.exception_handlers import add_exception_handler
+from radicalbit_ai_gateway.models.a2a_usage_dto import A2aKeyUsageDTO
 from radicalbit_ai_gateway.models.event_dto import (
     CostDataDTO,
     RouteCostDTO,
@@ -18,6 +19,7 @@ from radicalbit_ai_gateway.models.event_dto import (
 )
 from radicalbit_ai_gateway.models.mcp_usage_dto import McpKeyUsageDTO
 from radicalbit_ai_gateway.routes.usage_route import UsageRoute
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.event_service import EventService
 from radicalbit_ai_gateway.services.mcp_usage_service import McpUsageService
 from radicalbit_ai_gateway.services.project_service import ProjectService
@@ -41,6 +43,7 @@ class TestUsageRoute(unittest.TestCase):
         cls.event_service: EventService = MagicMock(spec_set=EventService)
         cls.project_service: ProjectService = MagicMock(spec_set=ProjectService)
         cls.mcp_usage_service: McpUsageService = MagicMock(spec_set=McpUsageService)
+        cls.a2a_usage_service: A2aUsageService = MagicMock(spec_set=A2aUsageService)
         os.environ['ENABLED_PLUGINS'] = 'registry_oidc_auth,keycloak_idp'
 
         project_mock = MagicMock()
@@ -57,6 +60,7 @@ class TestUsageRoute(unittest.TestCase):
             event_service=cls.event_service,
             project_service=cls.project_service,
             mcp_usage_service=cls.mcp_usage_service,
+            a2a_usage_service=cls.a2a_usage_service,
         )
         app = FastAPI(title='AI Gateway', debug=True)
         add_exception_handler(app, GatewayError, gateway_exception_handler)
@@ -311,4 +315,99 @@ class TestUsageRoute(unittest.TestCase):
 
     def test_mcp_key_usage_limit_is_bounded(self):
         response = self.client.get(f'{self.project_path}/usage/mcp/keys?_limit=101')
+        assert response.status_code == 422
+
+    def _a2a_key_usage_page(self, params: Params = Params(page=1, size=50)):
+        return Page.create(
+            [
+                A2aKeyUsageDTO(
+                    key_uuid=KEY_UUID,
+                    key_name='my-key',
+                    group_uuid=GROUP_UUID,
+                    group_name='my-group',
+                    counter=12,
+                    denied=2,
+                    last_call=1736330400,
+                )
+            ],
+            params,
+            total=1,
+        )
+
+    def test_a2a_key_usage_endpoint(self):
+        self.a2a_usage_service.get_a2a_key_usage = AsyncMock(
+            return_value=self._a2a_key_usage_page()
+        )
+
+        response = self.client.get(f'{self.project_path}/usage/a2a/keys')
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body['total'] == 1
+        assert body['items'] == [
+            {
+                'keyUuid': str(KEY_UUID),
+                'keyName': 'my-key',
+                'groupUuid': str(GROUP_UUID),
+                'groupName': 'my-group',
+                'counter': 12,
+                'denied': 2,
+                'lastCall': 1736330400,
+            }
+        ]
+
+    def test_a2a_key_usage_defaults_to_no_filters(self):
+        self.a2a_usage_service.get_a2a_key_usage = AsyncMock(
+            return_value=self._a2a_key_usage_page()
+        )
+
+        response = self.client.get(f'{self.project_path}/usage/a2a/keys')
+
+        assert response.status_code == 200
+        self.a2a_usage_service.get_a2a_key_usage.assert_awaited_once_with(
+            project_uuid=PROJECT_UUID,
+            route_names=None,
+            _from=None,
+            _to=None,
+            params=Params(page=1, size=50),
+            tags=None,
+        )
+
+    def test_a2a_key_usage_passes_every_filter_on(self):
+        self.a2a_usage_service.get_a2a_key_usage = AsyncMock(
+            return_value=self._a2a_key_usage_page(Params(page=2, size=10))
+        )
+
+        response = self.client.get(
+            f'{self.project_path}/usage/a2a/keys'
+            '?routes=agents&routes=chat'
+            '&_from=1736208000&_to=1736380800'
+            '&tags=env=prod&tags=cost_center=retail'
+            '&_page=2&_limit=10'
+        )
+
+        assert response.status_code == 200
+        call_kwargs = self.a2a_usage_service.get_a2a_key_usage.call_args.kwargs
+        assert call_kwargs['route_names'] == ['agents', 'chat']
+        assert call_kwargs['_from'].timestamp() == 1736208000
+        assert call_kwargs['_to'].timestamp() == 1736380800
+        assert call_kwargs['tags'] == ['env=prod', 'cost_center=retail']
+        assert call_kwargs['params'] == Params(page=2, size=10)
+
+    def test_a2a_key_usage_unknown_project_returns_404(self):
+        self.project_service.validate_exists = AsyncMock(
+            side_effect=GatewayNotFoundError('Project not found')
+        )
+        try:
+            response = self.client.get(f'{self.project_path}/usage/a2a/keys')
+            assert response.status_code == 404
+        finally:
+            self.project_service.validate_exists = AsyncMock()
+
+    def test_a2a_key_usage_with_malformed_tag_returns_400(self):
+        response = self.client.get(f'{self.project_path}/usage/a2a/keys?tags=not-a-tag')
+        assert response.status_code == 400
+
+    def test_a2a_key_usage_limit_is_bounded(self):
+        response = self.client.get(f'{self.project_path}/usage/a2a/keys?_limit=101')
         assert response.status_code == 422

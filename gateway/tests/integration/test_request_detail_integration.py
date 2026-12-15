@@ -259,15 +259,21 @@ class TestRequestDetailIntegration(DatabaseIntegrationClickhouse):
     async def test_an_a2a_invocation_carries_its_columns(self):
         request_uuid = uuid.uuid4()
         self.insert([_request(request_uuid, request_type=RequestType.A2A)])
-        refused = _event(request_uuid, 'A2A_INVOCATION')
-        refused.a2a_method = 'GetTask'
-        refused.a2a_agent = 'indexer'
-        refused.a2a_task_id = 'task-1'
-        refused.a2a_context_id = 'ctx-1'
-        refused.a2a_state = 'TASK_STATE_WORKING'
-        refused.a2a_hops = 2
-        refused.a2a_denied = 'hop_limit'
-        self.insert([refused])
+        self.insert(
+            [
+                _event(
+                    request_uuid,
+                    'A2A_INVOCATION',
+                    a2a_method='GetTask',
+                    a2a_agent='indexer',
+                    a2a_task_id='task-1',
+                    a2a_context_id='ctx-1',
+                    a2a_state='TASK_STATE_WORKING',
+                    a2a_hops=2,
+                    a2a_denied='hop_limit',
+                )
+            ]
+        )
 
         detail = await self.service.get_request(PROJECT, request_uuid)
 

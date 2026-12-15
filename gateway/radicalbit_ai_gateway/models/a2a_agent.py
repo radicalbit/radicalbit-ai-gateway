@@ -1,4 +1,4 @@
-from typing import Generic
+from typing import Any, Generic
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -55,3 +55,9 @@ class A2aAgent(BaseModel, Generic[SecretValue]):
                 '(it is a segment of the agent URL).'
             )
         return alias
+
+    def to_json(self) -> dict[str, Any]:
+        """Return what tracing records for the agent: everything but its url
+        and headers, which can carry credentials.
+        """
+        return self.model_dump(exclude={'url', 'headers'})
