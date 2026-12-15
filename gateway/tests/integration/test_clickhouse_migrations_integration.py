@@ -87,10 +87,16 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
 
     def test_index_is_materialized_for_events_stored_before_the_migration(self):
         self.migrate(until='013')
-        for _ in range(3):
+        # Fixed UUIDs across distinct daily partitions: bloom_filter(0.01) has a
+        # 1% false-positive rate on random UUIDs, and separate partitions keep
+        # background merges from collapsing the three parts into one granule.
+        for day, req_id in enumerate((1, 2, 3), start=1):
             self.execute(
                 'INSERT INTO default.event (REQUEST_UUID, TIMESTAMP, EVENT_TYPE) '
-                "VALUES (generateUUIDv4(), now64(9, 'UTC'), 'input_tokens')"
+                'VALUES (:request_uuid, :ts, :event_type)',
+                request_uuid=str(uuid.UUID(int=req_id)),
+                ts=f'2026-01-0{day} 12:00:00',
+                event_type='input_tokens',
             )
 
         self.migrate()
@@ -99,7 +105,8 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         assert self.request_uuid_index() == [('idx_request_uuid', 'bloom_filter', 1)]
         # A lookup of an unknown request UUID drops every granule of the old
         # parts, which only happens once the index is built for them.
-        assert self.granules_after_lookup(uuid.uuid4()) == 'Granules: 0/3'
+        assert self.granules_after_lookup(uuid.UUID(int=999)) == 'Granules: 0/3'
+        assert self.granules_after_lookup(uuid.UUID(int=1)) == 'Granules: 1/3'
 
     def test_fresh_database_gets_a_bloom_filter_index_on_request_event(self):
         self.migrate()
@@ -112,12 +119,16 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         self.migrate(until='014')
         # Two routes in each part: the primary key, which leads with
         # ROUTE_NAME, cannot rule a request UUID out, only the skip index can.
-        for _ in range(3):
+        for day in (1, 2, 3):
             self.execute(
                 'INSERT INTO default.request_event '
                 '(REQUEST_UUID, TIMESTAMP, ROUTE_NAME) VALUES '
-                "(generateUUIDv4(), now64(9, 'UTC'), 'route-a'), "
-                "(generateUUIDv4(), now64(9, 'UTC'), 'route-b')"
+                '(:uuid_a, :ts, :route_a), (:uuid_b, :ts, :route_b)',
+                uuid_a=str(uuid.UUID(int=day * 10 + 1)),
+                uuid_b=str(uuid.UUID(int=day * 10 + 2)),
+                ts=f'2026-01-0{day} 12:00:00',
+                route_a='route-a',
+                route_b='route-b',
             )
 
         self.migrate()
@@ -126,5 +137,10 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         # Opening an unknown request drops every granule of the old parts,
         # which only happens once the index is built for them.
         assert (
-            self.granules_after_lookup(uuid.uuid4(), 'request_event') == 'Granules: 0/3'
+            self.granules_after_lookup(uuid.UUID(int=999), 'request_event')
+            == 'Granules: 0/3'
+        )
+        assert (
+            self.granules_after_lookup(uuid.UUID(int=11), 'request_event')
+            == 'Granules: 1/3'
         )
