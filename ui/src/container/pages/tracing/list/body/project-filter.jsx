@@ -1,15 +1,7 @@
-import { A2A_SEARCH_PARAMS } from '@State/a2a/vertical-hooks';
 import { useGetProjectsQuery, useVerifyProjectQuery } from '@State/projects/api';
 import { Select, Skeleton } from '@radicalbit/radicalbit-design-system';
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-
-// The agent, page and selected task of the A2A Tasks tab belong to the project.
-const PROJECT_SCOPED_TASK_PARAMS = [A2A_SEARCH_PARAMS.agent, A2A_SEARCH_PARAMS.page, A2A_SEARCH_PARAMS.task];
-
-const dropProjectScopedTaskParams = (prev) => {
-  PROJECT_SCOPED_TASK_PARAMS.forEach((param) => prev.delete(param));
-};
 
 function ProjectFilter({ id }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -28,7 +20,7 @@ function ProjectFilter({ id }) {
         prev.delete('projectUuid');
         prev.delete('routes');
         prev.delete('tags');
-        dropProjectScopedTaskParams(prev);
+        prev.delete('taskAgent');
         return prev;
       }, { replace: true });
     }
@@ -46,7 +38,7 @@ function ProjectFilter({ id }) {
 
       prev.delete('routes');
       prev.delete('tags');
-      dropProjectScopedTaskParams(prev);
+      prev.delete('taskAgent');
 
       return prev;
     });

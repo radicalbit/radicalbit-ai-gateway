@@ -1,8 +1,9 @@
 import InfoPopover from '@Components/info-popover';
-import { routeA2aAgentAliases, routeA2aMaxHops } from '../../../../helpers';
+import { DEFAULT_A2A_MAX_HOPS } from '../../../../constants';
 
 function Agents({ configuration }) {
-  const aliases = routeA2aAgentAliases(configuration);
+  const aliases = configuration?.a2aAgents || [];
+  const maxHops = configuration?.a2aMaxHops ?? DEFAULT_A2A_MAX_HOPS;
 
   if (aliases.length === 0) {
     return '--';
@@ -20,7 +21,7 @@ function Agents({ configuration }) {
             ))}
           </div>
 
-          <div className="text-xs opacity-70">{`Max hops: ${routeA2aMaxHops(configuration)}`}</div>
+          <div className="text-xs opacity-70">{`Max hops: ${maxHops}`}</div>
         </div>
       )}
       minWidth="200"

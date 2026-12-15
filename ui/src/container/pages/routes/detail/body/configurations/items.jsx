@@ -8,7 +8,6 @@ import {
   Bot, CircleCheck, CornerDownRight, Hourglass, Network, Plug, Route, Shield, TableColumnsSplit, Timer,
 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { routeA2aAgentAliases } from '../../../helpers';
 
 // *** Models ***
 export function useGetModelItem() {
@@ -493,7 +492,7 @@ export function useGetA2aAgentsItem() {
   const { name } = useParams();
 
   const { data } = useGetRouteByNameWithRange(name);
-  const a2aAgents = routeA2aAgentAliases(data?.configuration);
+  const a2aAgents = data?.configuration?.a2aAgents;
 
   if (isEmpty(a2aAgents)) {
     return {

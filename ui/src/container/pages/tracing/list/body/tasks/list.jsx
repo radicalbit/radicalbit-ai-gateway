@@ -1,65 +1,45 @@
-import { A2A_SEARCH_PARAMS, useGetA2aTasksTabVertical } from '@State/a2a/vertical-hooks';
+import { useGetA2aTasksWithRange } from '@State/a2a/vertical-hooks';
 import {
   Board, DataTable, NewHeader, SectionTitle,
 } from '@radicalbit/radicalbit-design-system';
 import { useSearchParams } from 'react-router-dom';
-import columns, { refusedColumns } from './columns';
-import {
-  isSelectedTask, selectedRefusedCall, selectedTask, taskRowKey, taskSelectionParam,
-} from './helpers';
-
-// The tasks, or with the Refused state filter the calls refused before any task existed, selected by request.
-const TASKS_VIEW = {
-  title: 'A2A Tasks',
-  unit: ['task', 'tasks'],
-  columns,
-  rowKey: taskRowKey,
-  selected: selectedTask,
-  isSelected: isSelectedTask,
-  selectionParam: taskSelectionParam,
-};
-
-const REFUSED_VIEW = {
-  title: 'Refused calls',
-  subtitle: 'Refused by the gateway before any task was created',
-  unit: ['refused call', 'refused calls'],
-  columns: refusedColumns,
-  rowKey: 'requestUuid',
-  selected: selectedRefusedCall,
-  isSelected: (call, selected) => !!selected && call.requestUuid === selected.requestUuid,
-  selectionParam: ({ requestUuid }) => requestUuid,
-};
+import { selectedRowKey } from '../requests/helpers';
+import columns from './columns';
+import { SELECTED_TASK_PARAM, TASKS_PAGE_PARAM } from './constants';
+import { taskKey } from './helpers';
 
 function TasksList() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const page = Number(searchParams.get(TASKS_PAGE_PARAM)) || 1;
+  const selectedTaskParam = searchParams.get(SELECTED_TASK_PARAM);
 
-  const { data, refused } = useGetA2aTasksTabVertical();
+  const { data } = useGetA2aTasksWithRange({ page });
   const items = data?.items ?? [];
   const total = data?.total;
+  const size = data?.size;
 
-  const view = refused ? REFUSED_VIEW : TASKS_VIEW;
-  const selected = view.selected(items, searchParams.get(A2A_SEARCH_PARAMS.task));
-  const totalLabel = `${total} ${total === 1 ? view.unit[0] : view.unit[1]}`;
+  const selectedKey = selectedRowKey(items.map(taskKey), selectedTaskParam);
+  const totalLabel = total === 1 ? '1 task' : `${total} tasks`;
 
   const handleOnTableChange = (pagination) => {
     setSearchParams((prev) => {
-      prev.set(A2A_SEARCH_PARAMS.page, pagination.current);
-      prev.delete(A2A_SEARCH_PARAMS.task);
+      prev.set(TASKS_PAGE_PARAM, pagination.current);
+      prev.delete(SELECTED_TASK_PARAM);
       return prev;
     });
   };
 
-  const handleOnRow = (row) => ({
+  const handleOnRow = (task) => ({
     onClick: () => {
       setSearchParams((prev) => {
-        prev.set(A2A_SEARCH_PARAMS.task, view.selectionParam(row));
+        prev.set(SELECTED_TASK_PARAM, taskKey(task));
         return prev;
       });
     },
   });
 
-  const handleOnRowClassName = (row) => {
-    if (view.isSelected(row, selected)) {
+  const handleOnRowClassName = (task) => {
+    if (taskKey(task) === selectedKey) {
       return DataTable.ROW_PRIMARY_LIGHT;
     }
 
@@ -72,26 +52,25 @@ function TasksList() {
         <NewHeader
           details={{ one: <div className="text-xs">{totalLabel}</div> }}
           padding="none"
-          title={<SectionTitle subtitle={view.subtitle} title={view.title} />}
+          title={<SectionTitle title="A2A Tasks" />}
         />
       )}
       headerProps={{ divider: true, padding: 'compact' }}
       main={(
         <DataTable
           clickable
-          columns={view.columns}
+          columns={columns}
           dataSource={items}
           onChange={handleOnTableChange}
           onRow={handleOnRow}
           pagination={{
-            current: data?.page,
-            hideOnSinglePage: true,
-            pageSize: data?.size,
+            current: page,
+            pageSize: size,
             showSizeChanger: false,
             total,
           }}
           rowClassName={handleOnRowClassName}
-          rowKey={view.rowKey}
+          rowKey={taskKey}
           size="small"
         />
       )}

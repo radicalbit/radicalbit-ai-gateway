@@ -1,17 +1,12 @@
 import { Tag } from '@radicalbit/radicalbit-design-system';
-import { refusalLabel, taskStateLabel, taskStateTagProps } from './helpers';
+import { taskStateLabel, taskStateTag } from './helpers';
 
-// A refused call has no state: its tag says why the gateway refused it.
-function TaskStateTag({ denied, state }) {
-  if (denied) {
-    return <Tag type="error-outlined">{refusalLabel(denied)}</Tag>;
-  }
-
+function TaskStateTag({ state }) {
   if (!state) {
-    return '--';
+    return false;
   }
 
-  return <Tag {...taskStateTagProps(state)}>{taskStateLabel(state)}</Tag>;
+  return <Tag type={taskStateTag(state).type}>{taskStateLabel(state)}</Tag>;
 }
 
 export default TaskStateTag;

@@ -1,37 +1,50 @@
-import { A2A_SEARCH_PARAMS, useA2aTaskFilters, useGetA2aAgentsVertical } from '@State/a2a/vertical-hooks';
+import { useGetA2aAgentsVertical } from '@State/a2a/vertical-hooks';
 import { Select } from '@radicalbit/radicalbit-design-system';
 import { useSearchParams } from 'react-router-dom';
 import { agentFilterOptions } from './tasks/helpers';
 
 function TaskAgentFilter({ id }) {
-  const [, setSearchParams] = useSearchParams();
-  const { agent, routes } = useA2aTaskFilters();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data = [], isError, isLoading } = useGetA2aAgentsVertical();
+  const { data = [], isError } = useGetA2aAgentsVertical();
+
+  const selectedAgent = searchParams.get('taskAgent') || undefined;
+  const selectedRoutes = searchParams.get('routes')
+    ? searchParams.get('routes').split(',')
+    : [];
 
   const handleOnChange = (value) => {
     setSearchParams((prev) => {
       if (value) {
-        prev.set(A2A_SEARCH_PARAMS.agent, value);
+        prev.set('taskAgent', value);
       } else {
-        prev.delete(A2A_SEARCH_PARAMS.agent);
+        prev.delete('taskAgent');
       }
       return prev;
     });
   };
 
+  if (isError) {
+    return (
+      <Select
+        disabled
+        id={id}
+        placeholder="Unable to load agents"
+        style={{ width: 250 }}
+      />
+    );
+  }
+
   return (
     <Select
       allowClear
-      disabled={isError}
       id={id}
-      loading={isLoading}
       onChange={handleOnChange}
-      options={agentFilterOptions(data, routes)}
-      placeholder={isError ? 'Unable to load agents' : 'All agents'}
+      options={agentFilterOptions(data, selectedRoutes)}
+      placeholder="All agents"
       showSearch
-      style={{ width: 200 }}
-      value={agent ?? undefined}
+      style={{ width: 250 }}
+      value={selectedAgent}
     />
   );
 }

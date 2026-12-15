@@ -14,7 +14,7 @@ import Requests from './requests';
 import Tasks from './tasks';
 import './_styles.less';
 
-const PERSISTED_KEYS = ['routes', 'requestType', 'preset', 'from', 'to'];
+const PERSISTED_KEYS = ['routes', 'requestType', 'taskState', 'preset', 'from', 'to'];
 const STORAGE_KEY = 'rbit-gw-tracing';
 
 const TRACING_LIST_TABS = {
@@ -73,7 +73,7 @@ function NoProjectSelected() {
     <div className="flex justify-center items-center h-full">
       <Void
         actions={<ProjectFilter id={projectId} />}
-        description="Select a project to view its requests"
+        description="Select a project to view its requests and A2A tasks"
         image={<Lucide icon={FolderOpen} />}
         title="No project selected"
       />

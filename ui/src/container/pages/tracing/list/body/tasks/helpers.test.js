@@ -1,66 +1,35 @@
-import { A2A_REFUSED_FILTER } from '@State/a2a/helpers';
 import { describe, expect, it } from 'vitest';
+import { formatOffset } from '../requests/helpers';
 import {
   agentFilterOptions,
   formatTaskDuration,
-  inputWaitLabel,
-  isSelectedTask,
-  normalizeTaskState,
-  parseTaskSelectionParam,
+  isTerminalState,
+  journeyBarWidths,
+  journeyCallerName,
+  journeyCause,
+  journeyDurationLabel,
+  journeyWaitingLabel,
   refusalLabel,
-  selectedRefusedCall,
-  selectedTask,
-  shortTaskId,
-  TASK_STATE_OPTIONS,
-  taskJourneySteps,
-  taskSelectionParam,
-  taskStateColor,
+  taskJourneyRows,
+  taskJourneySummary,
+  taskKey,
   taskStateLabel,
-  taskStateTagProps,
+  taskStateTag,
   taskTimelineItems,
-  toMillis,
 } from './helpers';
 
-describe('normalizeTaskState', () => {
-  it('reads the gateway, A2A 0.x and British spellings alike', () => {
-    expect(normalizeTaskState('TASK_STATE_INPUT_REQUIRED')).toBe('input_required');
-    expect(normalizeTaskState('input-required')).toBe('input_required');
-    expect(normalizeTaskState('TASK_STATE_CANCELLED')).toBe('canceled');
+describe('taskStateTag', () => {
+  it('uses the stock tag type of each state', () => {
+    expect(taskStateTag('TASK_STATE_WORKING').type).toBe('primary-outlined');
+    expect(taskStateTag('TASK_STATE_INPUT_REQUIRED').type).toBe('warning-outlined');
+    expect(taskStateTag('TASK_STATE_COMPLETED').type).toBe('success-outlined');
+    expect(taskStateTag('TASK_STATE_FAILED').type).toBe('error-outlined');
+    expect(taskStateTag('TASK_STATE_CANCELED').type).toBe('secondary-outlined-light');
   });
 
-  it('has no state for an empty value', () => {
-    expect(normalizeTaskState('')).toBeNull();
-    expect(normalizeTaskState(null)).toBeNull();
-  });
-});
-
-describe('taskStateColor', () => {
-  it.each([
-    ['TASK_STATE_SUBMITTED', 'blue'],
-    ['TASK_STATE_WORKING', 'blue'],
-    ['TASK_STATE_INPUT_REQUIRED', 'orange'],
-    ['TASK_STATE_AUTH_REQUIRED', 'orange'],
-    ['TASK_STATE_COMPLETED', 'green'],
-    ['TASK_STATE_FAILED', 'red'],
-    ['TASK_STATE_REJECTED', 'red'],
-    ['TASK_STATE_CANCELED', 'grey'],
-    ['TASK_STATE_UNSPECIFIED', 'grey'],
-    [null, 'grey'],
-  ])('colours %s %s', (state, color) => {
-    expect(taskStateColor(state)).toBe(color);
-  });
-});
-
-describe('taskStateTagProps', () => {
-  it('uses the design-system tag types', () => {
-    expect(taskStateTagProps('TASK_STATE_COMPLETED')).toEqual({ type: 'success-outlined' });
-    expect(taskStateTagProps('TASK_STATE_FAILED')).toEqual({ type: 'error-outlined' });
-    expect(taskStateTagProps('TASK_STATE_INPUT_REQUIRED')).toEqual({ type: 'warning-outlined' });
-    expect(taskStateTagProps('TASK_STATE_CANCELED')).toEqual({ type: 'secondary-outlined-light' });
-  });
-
-  it('paints the active states with the info blue', () => {
-    expect(taskStateTagProps('TASK_STATE_WORKING').style.borderColor).toBe('var(--coo-info)');
+  it('shows an unknown state as muted', () => {
+    expect(taskStateTag('TASK_STATE_PAUSED').tone).toBe('muted');
+    expect(taskStateTag(null).tone).toBe('muted');
   });
 });
 
@@ -69,51 +38,25 @@ describe('taskStateLabel', () => {
     expect(taskStateLabel('TASK_STATE_AUTH_REQUIRED')).toBe('Auth required');
   });
 
-  it('shows an unknown state as it is and a missing one as --', () => {
-    expect(taskStateLabel('TASK_STATE_PAUSED')).toBe('paused');
-    expect(taskStateLabel('')).toBe('--');
+  it('shows an unknown state as it is', () => {
+    expect(taskStateLabel('TASK_STATE_PAUSED')).toBe('TASK_STATE_PAUSED');
   });
 });
 
 describe('refusalLabel', () => {
-  it.each([
-    ['hop_limit', 'Refused — hop limit'],
-    ['unauthenticated', 'Refused — unauthenticated'],
-    ['not_member', 'Refused — not a member of the route groups'],
-    ['upstream_unreachable', 'Refused — agent unreachable'],
-    ['invalid', 'Refused — invalid request'],
-    ['quota_exceeded', 'Refused — quota exceeded'],
-  ])('says why %s was refused', (denied, label) => {
-    expect(refusalLabel(denied)).toBe(label);
+  it('says why the gateway refused a call', () => {
+    expect(refusalLabel('hop_limit')).toBe('Hop limit');
+    expect(refusalLabel('not_member')).toBe('Not a member of the route groups');
   });
 
-  it('says nothing for an accepted call', () => {
-    expect(refusalLabel('')).toBeNull();
+  it('shows an unknown reason as it is', () => {
+    expect(refusalLabel('quota_exceeded')).toBe('quota_exceeded');
   });
 });
 
-describe('shortTaskId', () => {
-  it('keeps the first 8 characters of a long id', () => {
-    expect(shortTaskId('0f6e2c1a-93b4-4a77-b2d1-5c0d9a4e8f11')).toBe('0f6e2c1a…');
-  });
-
-  it('keeps a short id whole', () => {
-    expect(shortTaskId('t-1')).toBe('t-1');
-    expect(shortTaskId(null)).toBe('--');
-  });
-});
-
-describe('toMillis', () => {
-  it('reads epoch seconds, epoch milliseconds and ISO strings', () => {
-    expect(toMillis(1764000000)).toBe(1764000000000);
-    expect(toMillis(1764000000123)).toBe(1764000000123);
-    expect(toMillis('1764000000')).toBe(1764000000000);
-    expect(toMillis('2026-11-02T14:31:55.000Z')).toBe(Date.parse('2026-11-02T14:31:55.000Z'));
-  });
-
-  it('has no time for a missing or broken value', () => {
-    expect(toMillis(null)).toBeNull();
-    expect(toMillis('not a date')).toBeNull();
+describe('taskKey', () => {
+  it('names the task by route, agent and id, keeping a slash of the id apart', () => {
+    expect(taskKey({ routeName: 'support', agentAlias: 'researcher', taskId: 'a/b' })).toBe('support/researcher/a%2Fb');
   });
 });
 
@@ -130,20 +73,20 @@ const EVENT = {
 };
 
 describe('taskTimelineItems', () => {
-  it('lists the calls oldest first', () => {
+  it('lists the calls oldest first, with their offset from the first one', () => {
     const items = taskTimelineItems([
       { ...EVENT, requestUuid: 'r2', timestamp: '2026-11-02T14:32:10.000Z', state: 'TASK_STATE_COMPLETED' },
       EVENT,
     ]);
 
-    expect(items.map(({ requestUuid }) => requestUuid)).toEqual(['r1', 'r2']);
+    expect(items.map(({ offsetMs, requestUuid }) => [requestUuid, offsetMs])).toEqual([['r1', 0], ['r2', 15_000]]);
   });
 
   it('shows method, caller, group, state and hops', () => {
     const [item] = taskTimelineItems([EVENT]);
 
-    expect(item.title).toBe('SendMessage');
-    expect(item.refused).toBe(false);
+    expect(item.method).toBe('SendMessage');
+    expect(item.denied).toBeNull();
     expect(item.tone).toBe('primary');
     expect(item.fields).toEqual([
       { name: 'method', value: 'SendMessage' },
@@ -155,19 +98,11 @@ describe('taskTimelineItems', () => {
   });
 
   it('highlights a refusal with its reason', () => {
-    const [item] = taskTimelineItems([{
-      ...EVENT, method: 'GetTask', keyName: 'other', state: '', denied: 'hop_limit',
-    }]);
+    const [item] = taskTimelineItems([{ ...EVENT, state: '', denied: 'hop_limit' }]);
 
-    expect(item.title).toBe('Refused — hop limit');
-    expect(item.refused).toBe(true);
+    expect(item.denied).toBe('hop_limit');
     expect(item.tone).toBe('error');
-    expect(item.fields).toEqual([
-      { name: 'method', value: 'GetTask' },
-      { name: 'caller', value: 'other' },
-      { name: 'group', value: 'agents' },
-      { name: 'hops', value: '1' },
-    ]);
+    expect(item.fields.map(({ name }) => name)).not.toContain('state');
   });
 
   it('gives each call the tone of the state it left the task in', () => {
@@ -208,120 +143,219 @@ describe('agentFilterOptions', () => {
   });
 });
 
-const TASK = { routeName: 'support', agentAlias: 'researcher', taskId: 'a/b' };
-
-describe('taskSelectionParam', () => {
-  it('names the task by route, agent and id, keeping a slash of the id apart', () => {
-    expect(taskSelectionParam(TASK)).toBe('support/researcher/a%2Fb');
-  });
-
-  it('reads back as the same task', () => {
-    expect(parseTaskSelectionParam(taskSelectionParam(TASK))).toEqual(TASK);
-  });
-});
-
-describe('parseTaskSelectionParam', () => {
-  it.each([null, '', 'support/researcher', 'support//t1', 'a/b/c/d', 'support/researcher/%E0%A4%A'])('has no task for %j', (value) => {
-    expect(parseTaskSelectionParam(value)).toBeNull();
-  });
-});
-
-describe('selectedTask', () => {
-  const items = [
-    { routeName: 'support', agentAlias: 'writer', taskId: 't1' },
-    { routeName: 'support', agentAlias: 'researcher', taskId: 't2' },
-  ];
-
-  it('picks the task named in the URL, even off the page', () => {
-    expect(selectedTask(items, 'billing/auditor/t9')).toEqual({ routeName: 'billing', agentAlias: 'auditor', taskId: 't9' });
-  });
-
-  it('falls back to the first task of the page', () => {
-    expect(selectedTask(items, null)).toBe(items[0]);
-  });
-
-  it('has no task on an empty page', () => {
-    expect(selectedTask([], null)).toBeNull();
-  });
-});
-
-describe('isSelectedTask', () => {
-  it('matches the selected task', () => {
-    const task = { routeName: 'support', agentAlias: 'researcher', taskId: 't1' };
-
-    expect(isSelectedTask(task, { routeName: 'support', agentAlias: 'researcher', taskId: 't1' })).toBe(true);
-    expect(isSelectedTask(task, { routeName: 'billing', agentAlias: 'researcher', taskId: 't1' })).toBe(false);
-    expect(isSelectedTask(task, null)).toBe(false);
-  });
-});
-
-describe('TASK_STATE_OPTIONS', () => {
-  it('ends with the refused calls, which are not a task state', () => {
-    expect(TASK_STATE_OPTIONS.at(-1)).toEqual({ label: 'Refused (no task)', value: A2A_REFUSED_FILTER });
-  });
-});
-
-describe('selectedRefusedCall', () => {
-  const calls = [{ requestUuid: 'a' }, { requestUuid: 'b' }];
-
-  it('selects the call named in the URL, else the first one', () => {
-    expect(selectedRefusedCall(calls, 'b')).toBe(calls[1]);
-    expect(selectedRefusedCall(calls, null)).toBe(calls[0]);
-    expect(selectedRefusedCall(calls, 'agents/indexer/t1')).toBe(calls[0]);
-  });
-
-  it('selects nothing on an empty page', () => {
-    expect(selectedRefusedCall([], 'a')).toBeNull();
-  });
-});
-
 describe('formatTaskDuration', () => {
-  it.each([
-    [null, '--'],
-    [0, '0 ms'],
-    [850, '850 ms'],
-    [42_500, '42s'],
-    [125_000, '2m 5s'],
-    [3_900_000, '1h 5m'],
-    [97_200_000, '1d 3h'],
-  ])('formats %s ms as %s', (ms, label) => {
-    expect(formatTaskDuration(ms)).toBe(label);
+  it('shows a dash when there is no value', () => {
+    expect(formatTaskDuration(null)).toBe('--');
+  });
+
+  it('shows less than a second as the Requests tab offsets do', () => {
+    expect(formatTaskDuration(850)).toBe(formatOffset(850));
+  });
+
+  it('shows the two largest units from a second up', () => {
+    expect(formatTaskDuration(42_500)).toBe('42s');
+    expect(formatTaskDuration(125_000)).toBe('2m 5s');
+    expect(formatTaskDuration(3_900_000)).toBe('1h 5m');
+    expect(formatTaskDuration(97_200_000)).toBe('1d 3h');
   });
 });
 
-describe('taskJourneySteps', () => {
-  it('gives each closed state its duration and the current one none', () => {
-    const steps = taskJourneySteps([
-      { state: 'TASK_STATE_WORKING', enteredAt: '2026-11-02T14:31:55Z', durationMs: 3000 },
-      { state: 'TASK_STATE_INPUT_REQUIRED', enteredAt: '2026-11-02T14:31:58Z', durationMs: null },
-    ]);
+const T0 = Date.parse('2026-11-02T14:31:55Z');
 
-    expect(steps).toEqual([
-      {
-        key: '0-TASK_STATE_WORKING', state: 'TASK_STATE_WORKING', time: Date.parse('2026-11-02T14:31:55Z'), duration: '3s',
-      },
-      {
-        key: '1-TASK_STATE_INPUT_REQUIRED', state: 'TASK_STATE_INPUT_REQUIRED', time: Date.parse('2026-11-02T14:31:58Z'), duration: null,
-      },
-    ]);
+const at = (seconds) => new Date(T0 + seconds * 1000).toISOString();
+
+describe('journeyCause', () => {
+  it('explains each state', () => {
+    expect(journeyCause('TASK_STATE_SUBMITTED')).toBe('Task created by the agent');
+    expect(journeyCause('TASK_STATE_WORKING', 'TASK_STATE_SUBMITTED')).toBe('Agent working');
+    expect(journeyCause('TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_WORKING')).toBe('Waiting for the caller\'s input');
+    expect(journeyCause('TASK_STATE_COMPLETED', 'TASK_STATE_WORKING')).toBe('Finished');
+    expect(journeyCause('TASK_STATE_REJECTED')).toBe('Rejected by the agent');
   });
 
-  it('has no step without states', () => {
-    expect(taskJourneySteps()).toEqual([]);
+  it('explains a working state after a wait as the caller\'s answer', () => {
+    expect(journeyCause('TASK_STATE_WORKING', 'TASK_STATE_INPUT_REQUIRED')).toBe('Caller answered · agent working again');
+    expect(journeyCause('TASK_STATE_WORKING', 'TASK_STATE_AUTH_REQUIRED')).toBe('Caller answered · agent working again');
+  });
+
+  it('shows an unknown state as it is', () => {
+    expect(journeyCause('TASK_STATE_PAUSED')).toBe('TASK_STATE_PAUSED');
   });
 });
 
-describe('inputWaitLabel', () => {
-  it('says when the task never waited', () => {
-    expect(inputWaitLabel({ inputWaitMs: 0, inputWaitOngoing: false })).toBe('None');
-    expect(inputWaitLabel()).toBe('None');
+describe('isTerminalState', () => {
+  it('knows the states a task never leaves', () => {
+    expect(['TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_REJECTED', 'TASK_STATE_CANCELED'].every(isTerminalState)).toBe(true);
+    expect(['TASK_STATE_WORKING', 'TASK_STATE_INPUT_REQUIRED', null].some(isTerminalState)).toBe(false);
+  });
+});
+
+describe('taskJourneyRows', () => {
+  const answer = 'a2cc3865-2b09-442e-bdfe-8bad85bfd353';
+  const journey = {
+    states: [
+      { state: 'TASK_STATE_SUBMITTED', enteredAt: at(0), durationMs: 8, requestUuid: 'r1' },
+      { state: 'TASK_STATE_WORKING', enteredAt: at(0.008), durationMs: 5992, requestUuid: 'r1' },
+      { state: 'TASK_STATE_INPUT_REQUIRED', enteredAt: at(6), durationMs: 2000, requestUuid: 'r1' },
+      { state: 'TASK_STATE_WORKING', enteredAt: at(8), durationMs: 1000, requestUuid: answer },
+      { state: 'TASK_STATE_COMPLETED', enteredAt: at(9), durationMs: null, requestUuid: answer },
+    ],
+  };
+
+  it('gives each state its offset and duration, the terminal last one final', () => {
+    const rows = taskJourneyRows(journey, T0 + 60_000);
+
+    expect(rows.map(({ durationMs, final, offsetMs, ongoing }) => [offsetMs, durationMs, final, ongoing])).toEqual([
+      [0, 8, false, false],
+      [8, 5992, false, false],
+      [6000, 2000, false, false],
+      [8000, 1000, false, false],
+      [9000, 0, true, false],
+    ]);
   });
 
-  it('shows the total wait', () => {
-    expect(inputWaitLabel({ inputWaitMs: 125_000, inputWaitOngoing: false })).toBe('2m 5s');
+  it('links only the answer that resumed the task', () => {
+    expect(taskJourneyRows(journey).map(({ requestUuid }) => requestUuid)).toEqual([null, null, null, answer, null]);
   });
 
-  it('flags a wait still going on', () => {
-    expect(inputWaitLabel({ inputWaitMs: 125_000, inputWaitOngoing: true })).toBe('2m 5s, still waiting');
+  it('counts a current state up to now', () => {
+    const states = [
+      journey.states[0],
+      journey.states[1],
+      { ...journey.states[2], durationMs: null },
+    ];
+
+    expect(taskJourneyRows({ states }, T0 + 9000).at(-1)).toMatchObject({ durationMs: 3000, ongoing: true, final: false });
+  });
+
+  it('starts a task first seen in a non-streaming response with the processing of that call', () => {
+    const rows = taskJourneyRows({
+      states: [{
+        state: 'TASK_STATE_COMPLETED', enteredAt: at(1), durationMs: null, requestUuid: 'r9', observedAfterMs: 881,
+      }],
+    }, T0, 'case-coordinator');
+
+    expect(rows[0]).toMatchObject({
+      processing: true,
+      state: null,
+      offsetMs: 0,
+      durationMs: 881,
+      requestUuid: 'r9',
+      cause: 'Request from case-coordinator, answered in one response',
+    });
+    expect(rows[1]).toMatchObject({
+      processing: false, state: 'TASK_STATE_COMPLETED', offsetMs: 881, final: true,
+    });
+  });
+
+  it('names no caller when none is known', () => {
+    const [row] = taskJourneyRows({ states: [{ state: 'TASK_STATE_COMPLETED', enteredAt: at(1), observedAfterMs: 5 }] });
+
+    expect(row.cause).toBe('Request answered in one response');
+  });
+
+  it('has no row without states', () => {
+    expect(taskJourneyRows()).toEqual([]);
+    expect(taskJourneyRows({ states: [] })).toEqual([]);
+  });
+});
+
+describe('journeyDurationLabel', () => {
+  it('says final, ongoing or the duration', () => {
+    expect(journeyDurationLabel({ durationMs: 0, final: true, ongoing: false })).toBe('final');
+    expect(journeyDurationLabel({ durationMs: 125_000, final: false, ongoing: true })).toBe('2m 5s · ongoing');
+    expect(journeyDurationLabel({ durationMs: 1316, final: false, ongoing: false })).toBe('1s');
+  });
+});
+
+describe('taskJourneySummary', () => {
+  it('sums the total, working (submitted included) and waiting times', () => {
+    const rows = taskJourneyRows({
+      states: [
+        { state: 'TASK_STATE_SUBMITTED', enteredAt: at(0), durationMs: 1000 },
+        { state: 'TASK_STATE_WORKING', enteredAt: at(1), durationMs: 3000 },
+        { state: 'TASK_STATE_INPUT_REQUIRED', enteredAt: at(4), durationMs: 60_000 },
+        { state: 'TASK_STATE_WORKING', enteredAt: at(64), durationMs: 6000 },
+        { state: 'TASK_STATE_AUTH_REQUIRED', enteredAt: at(70), durationMs: 10_000 },
+        { state: 'TASK_STATE_COMPLETED', enteredAt: at(80), durationMs: null },
+      ],
+    });
+
+    expect(taskJourneySummary(rows)).toEqual({
+      totalMs: 80_000, workingMs: 10_000, waitingMs: 70_000, waitingOngoing: false, singleResponse: false, state: 'TASK_STATE_COMPLETED', final: true,
+    });
+  });
+
+  it('flags a wait still going on and counts it up to now', () => {
+    const rows = taskJourneyRows({
+      states: [
+        { state: 'TASK_STATE_WORKING', enteredAt: at(0), durationMs: 2000 },
+        { state: 'TASK_STATE_INPUT_REQUIRED', enteredAt: at(2), durationMs: null },
+      ],
+    }, T0 + 12_000);
+
+    expect(taskJourneySummary(rows)).toMatchObject({
+      totalMs: 12_000, workingMs: 2000, waitingMs: 10_000, waitingOngoing: true, final: false,
+    });
+  });
+
+  it('counts a single-response call as working, and flags it', () => {
+    const rows = taskJourneyRows({
+      states: [{
+        state: 'TASK_STATE_COMPLETED', enteredAt: at(1), durationMs: null, observedAfterMs: 881,
+      }],
+    });
+
+    expect(taskJourneySummary(rows)).toMatchObject({ totalMs: 881, workingMs: 881, singleResponse: true });
+  });
+
+  it('is empty without rows', () => {
+    expect(taskJourneySummary()).toEqual({
+      totalMs: 0, workingMs: null, waitingMs: 0, waitingOngoing: false, singleResponse: false, state: null, final: false,
+    });
+  });
+});
+
+describe('journeyBarWidths', () => {
+  it('sizes segments by duration, each at least the minimum', () => {
+    const widths = journeyBarWidths([{ durationMs: 8 }, { durationMs: 5992 }, { durationMs: 2000 }, { durationMs: 0 }], 5);
+
+    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(100);
+    expect(widths[1]).toBeCloseTo(5 + (80 * 5992) / 8000);
+    expect(widths[3]).toBe(5);
+  });
+
+  it('splits evenly when nothing lasted or the minimums fill the bar', () => {
+    expect(journeyBarWidths([{ durationMs: 0 }, { durationMs: 0 }])).toEqual([50, 50]);
+    expect(journeyBarWidths([{ durationMs: 1 }, { durationMs: 9 }], 50)).toEqual([50, 50]);
+  });
+
+  it('has no segment without rows', () => {
+    expect(journeyBarWidths()).toEqual([]);
+  });
+});
+
+describe('journeyCallerName', () => {
+  const journey = { states: [{ state: 'TASK_STATE_COMPLETED', requestUuid: 'r1' }] };
+  const task = { ownerKeyName: 'creator' };
+
+  it('is the key of the request the task was first seen in', () => {
+    const events = [{ requestUuid: 'r0', keyName: 'other' }, { requestUuid: 'r1', keyName: 'caller' }];
+
+    expect(journeyCallerName({ events, journey, task })).toBe('caller');
+  });
+
+  it('falls back to the task creator, then to nobody', () => {
+    expect(journeyCallerName({ events: [], journey, task })).toBe('creator');
+    expect(journeyCallerName({ journey: { states: [] } })).toBeNull();
+    expect(journeyCallerName()).toBeNull();
+  });
+});
+
+describe('journeyWaitingLabel', () => {
+  it('says None, the total wait, or that the task still waits', () => {
+    expect(journeyWaitingLabel(0, false)).toBe('None');
+    expect(journeyWaitingLabel(125_000, false)).toBe('2m 5s');
+    expect(journeyWaitingLabel(125_000, true)).toBe('2m 5s · ongoing');
   });
 });

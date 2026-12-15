@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  a2aCallSummary, firedIcons, formatOffset, requestSteps, selectedRequestUuid,
+  firedIcons, formatOffset, requestSteps, selectedRequestUuid, selectedRowKey,
 } from './helpers';
 
 const ITEMS = [{ requestUuid: 'a' }, { requestUuid: 'b' }, { requestUuid: 'c' }];
@@ -20,6 +20,16 @@ describe('selectedRequestUuid', () => {
 
   it('selects nothing on an empty page', () => {
     expect(selectedRequestUuid([], 'b')).toBeUndefined();
+  });
+});
+
+describe('selectedRowKey', () => {
+  it('selects the key in the URL when it is on the page', () => {
+    expect(selectedRowKey(['a', 'b'], 'b')).toBe('b');
+  });
+
+  it('selects the first key when the key in the URL is not on the page', () => {
+    expect(selectedRowKey(['a', 'b'], 'z')).toBe('a');
   });
 });
 
@@ -310,22 +320,5 @@ describe('requestSteps for A2A invocations', () => {
       { name: 'a2aState', value: 'TASK_STATE_WORKING' },
       { name: 'a2aTaskId', value: 'task-1' },
     ]);
-  });
-});
-
-describe('a2aCallSummary', () => {
-  it('names the agent and the method of a forwarded call', () => {
-    expect(a2aCallSummary({ a2aAgent: 'case-coordinator', a2aMethod: 'SendMessage', a2aDenied: null }))
-      .toEqual({ call: 'case-coordinator · SendMessage', refusal: null });
-  });
-
-  it('adds the refusal reason of a refused call', () => {
-    expect(a2aCallSummary({ a2aAgent: 'case-coordinator', a2aMethod: 'SendMessage', a2aDenied: 'hop_limit' }))
-      .toEqual({ call: 'case-coordinator · SendMessage', refusal: 'Refused — hop limit' });
-  });
-
-  it('is null for a request that made no A2A call', () => {
-    expect(a2aCallSummary({ a2aAgent: null, a2aMethod: null, a2aDenied: null })).toBeNull();
-    expect(a2aCallSummary({})).toBeNull();
   });
 });

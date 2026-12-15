@@ -20,7 +20,6 @@ function Filters() {
 
   const [searchParams] = useSearchParams();
   const isRequestsTab = searchParams.get('tab') === 'requests';
-  // A2A tasks carry no tags and the tasks API takes no time range: they filter by agent and state instead.
   const isTasksTab = searchParams.get('tab') === 'tasks';
 
   return (

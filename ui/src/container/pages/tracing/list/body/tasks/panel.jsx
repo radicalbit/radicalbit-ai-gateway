@@ -1,56 +1,57 @@
-import HtmlAnchor from '@Components/html-anchor';
 import Lucide from '@Components/lucide';
-import useModals, { modals } from '@Hooks/use-modals';
-import { DATE_FORMAT } from '@Src/constants';
-import { formatInt } from '@Src/helpers/column-formatters';
-import dateFormatter from '@Src/helpers/date-formatter';
-import formatCost from '@Src/helpers/format-cost';
-import { A2A_SEARCH_PARAMS, useGetA2aTaskVertical, useGetA2aTasksTabVertical } from '@State/a2a/vertical-hooks';
+import { DATE_FORMAT, DEFAULT_POLLING_INTERVAL } from '@Src/constants';
+import { formatInt, formatText } from '@Src/helpers/column-formatters';
+import { useGetA2aTaskByIdVertical, useGetA2aTasksWithRange } from '@State/a2a/vertical-hooks';
 import {
-  Board, Button, CopyToClipboard, NewHeader, RelativeDateTime, SectionTitle, Skeleton, Spin, Tag, TextWithBold, Timeline, Void,
+  Board, CopyToClipboard, NewHeader, RelativeDateTime, Spin, Tag, TextWithBold, Timeline, Void,
 } from '@radicalbit/radicalbit-design-system';
-import { ChevronRight, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CredentialLink, GroupLink } from '../requests/entity-links';
+import { PanelError } from '../errors';
+import { RELATIVE_DATE_REFRESH_SECONDS, RELATIVE_DATE_THRESHOLD } from '../requests/constants';
+import { RequestLink } from '../requests/entity-links';
+import { selectedRowKey } from '../requests/helpers';
+import PanelSkeleton from '../requests/panel-skeleton';
+import Step from '../requests/step';
+import { SELECTED_TASK_PARAM, TASKS_PAGE_PARAM } from './constants';
 import {
-  inputWaitLabel, selectedRefusedCall, selectedTask, shortTaskId, taskJourneySteps, taskTimelineItems, toMillis,
+  formatTaskDuration, journeyCallerName, refusalLabel, taskKey, taskTimelineItems,
 } from './helpers';
+import Journey from './journey';
+import LlmUsage from './llm-usage';
+import PanelHeader from './panel-header';
 import TaskStateTag from './task-state-tag';
-
-const TIME_FORMAT = 'HH:mm:ss';
 
 function TaskPanel() {
   const [searchParams] = useSearchParams();
+  const page = Number(searchParams.get(TASKS_PAGE_PARAM)) || 1;
+  const selectedTaskParam = searchParams.get(SELECTED_TASK_PARAM);
 
-  const { data: rowsData, refused } = useGetA2aTasksTabVertical();
-  const selection = searchParams.get(A2A_SEARCH_PARAMS.task);
+  const { data: tasksData } = useGetA2aTasksWithRange({ page });
+  const items = tasksData?.items ?? [];
 
-  if (refused) {
-    const call = selectedRefusedCall(rowsData?.items, selection);
+  const selectedKey = selectedRowKey(items.map(taskKey), selectedTaskParam);
+  const task = items.find((item) => taskKey(item) === selectedKey);
 
-    return call ? <RefusedCallDetail call={call} /> : false;
-  }
-
-  return <SelectedTask task={selectedTask(rowsData?.items, selection)} />;
-}
-
-function SelectedTask({ task }) {
   const {
     currentData, data, error, isError, isFetching, isSuccess, refetch,
-  } = useGetA2aTaskVertical(task);
+  } = useGetA2aTaskByIdVertical(task);
+
+  usePollingGetTaskById(task);
 
   const isFirstLoad = isFetching && !data;
   const isSwitching = isFetching && !currentData && !!data;
 
   if (isFirstLoad) {
-    return <IsLoading />;
+    return <PanelSkeleton label="Selected task" />;
   }
 
   if (isError) {
     return <IsError error={error} isFetching={isFetching} refetch={refetch} />;
   }
 
-  if (isSwitching && data.task) {
+  if (isSwitching) {
     return (
       <Spin spinning>
         <TaskDetail detail={data} />
@@ -58,7 +59,7 @@ function SelectedTask({ task }) {
     );
   }
 
-  if (!isSuccess || !currentData?.task) {
+  if (!isSuccess || !currentData) {
     return false;
   }
 
@@ -66,201 +67,77 @@ function SelectedTask({ task }) {
 }
 
 function TaskDetail({ detail }) {
+  const {
+    agentAlias, ownerGroupName, ownerGroupUuid, ownerKeyName, routeName, state, taskId,
+  } = detail.task;
+
   return (
     <section aria-label="Selected task" className="flex flex-col gap-4">
-      <Header task={detail.task} />
+      <PanelHeader
+        callerLabel="Created by"
+        groupName={ownerGroupName}
+        groupUuid={ownerGroupUuid}
+        icon={<CopyToClipboard link={taskId} tooltip={{ mouseEnterDelay: 0 }} />}
+        keyName={ownerKeyName}
+        routeName={routeName}
+        title={agentAlias}
+        titleSuffix={<TaskStateTag state={state} />}
+      />
 
       <Summary task={detail.task} />
 
-      <TaskJourney journey={detail.journey} />
+      <Journey callerName={journeyCallerName(detail)} journey={detail.journey} />
 
-      <LlmCost llm={detail.llm} />
+      <LlmUsage llm={detail.llm} />
 
       <TaskTimeline events={detail.events} />
     </section>
   );
 }
 
-function Header({ task }) {
-  const {
-    agentAlias, ownerGroupName, ownerGroupUuid, ownerKeyName, routeName, state, taskId,
-  } = task;
-
-  return (
-    <NewHeader
-      padding="none"
-      title={(
-        <SectionTitle
-          icon={<CopyToClipboard link={taskId} tooltip={{ mouseEnterDelay: 0 }} />}
-          level={2}
-          subtitle={(
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Created by" textProps={{ type: 'secondary' }} />
-
-              <TextWithBold bold={<GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />} size="small" text="Group" textProps={{ type: 'secondary' }} />
-
-              <TextWithBold bold={routeName} size="small" text="Route" textProps={{ type: 'secondary' }} />
-            </div>
-          )}
-          title={`${agentAlias} · ${shortTaskId(taskId)}`}
-          titleSuffix={<TaskStateTag state={state} />}
-        />
-      )}
-    />
-  );
-}
-
-// A refused call has no task, so no timeline nor LLM cost: who called which agent, why it was refused, its request.
-function RefusedCallDetail({ call }) {
-  const {
-    agentAlias, denied, hops, method, ownerGroupName, ownerGroupUuid, ownerKeyName, requestUuid, routeName, updatedAt,
-  } = call;
-
-  return (
-    <section aria-label="Selected refused call" className="flex flex-col gap-4">
-      <NewHeader
-        padding="none"
-        title={(
-          <SectionTitle
-            level={2}
-            subtitle={(
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                <TextWithBold bold={<CredentialLink apiKeyName={ownerKeyName} />} size="small" text="Caller" textProps={{ type: 'secondary' }} />
-
-                <TextWithBold bold={<GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />} size="small" text="Group" textProps={{ type: 'secondary' }} />
-
-                <TextWithBold bold={routeName} size="small" text="Route" textProps={{ type: 'secondary' }} />
-              </div>
-            )}
-            title={method ? `${agentAlias} · ${method}` : agentAlias}
-            titleSuffix={<TaskStateTag denied={denied} />}
-          />
-        )}
-      />
-
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-2">
-        <TextWithBold bold={formatInt(hops)} size="small" text="Hops" textProps={{ type: 'secondary' }} />
-
-        <TextWithBold bold={<When timestamp={updatedAt} />} size="small" text="Refused" textProps={{ type: 'secondary' }} />
-
-        <RequestLink requestUuid={requestUuid} />
-      </div>
-    </section>
-  );
-}
-
 function Summary({ task }) {
-  const { contextId, createdAt, hops, updatedAt } = task;
+  const { contextId, createdAt, hops, taskId, updatedAt } = task;
 
   return (
     <div className="flex flex-wrap items-center gap-x-7 gap-y-2">
+      <TextWithBold bold={<span className="font-mono">{taskId}</span>} size="small" text="Task" textProps={{ type: 'secondary' }} />
+
+      <TextWithBold bold={<span className="font-mono">{formatText(contextId)}</span>} size="small" text="Context" textProps={{ type: 'secondary' }} />
+
       <TextWithBold bold={formatInt(hops)} size="small" text="Hops" textProps={{ type: 'secondary' }} />
 
-      <TextWithBold bold={<When timestamp={createdAt} />} size="small" text="Created" textProps={{ type: 'secondary' }} />
+      <TextWithBold bold={<RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} refreshInterval={RELATIVE_DATE_REFRESH_SECONDS} threshold={RELATIVE_DATE_THRESHOLD} timestamp={createdAt * 1000} withTooltip />} size="small" text="Created" textProps={{ type: 'secondary' }} />
 
-      <TextWithBold bold={<When timestamp={updatedAt} />} size="small" text="Updated" textProps={{ type: 'secondary' }} />
-
-      {/* In the body, not the header subtitle: a full context id would wrap and get clipped there. */}
-      <TextWithBold bold={<span className="font-mono">{contextId || '--'}</span>} size="small" text="Context" textProps={{ type: 'secondary' }} />
+      <TextWithBold bold={<RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} refreshInterval={RELATIVE_DATE_REFRESH_SECONDS} threshold={RELATIVE_DATE_THRESHOLD} timestamp={updatedAt * 1000} withTooltip />} size="small" text="Updated" textProps={{ type: 'secondary' }} />
     </div>
   );
 }
 
-function When({ timestamp }) {
-  const ms = toMillis(timestamp);
-
-  if (!ms) {
-    return '--';
-  }
-
-  return <RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} timestamp={ms} withTooltip />;
-}
-
-// The states the gateway saw the task go through, each with how long it lasted, and the time it waited for its caller.
-function TaskJourney({ journey }) {
-  const steps = taskJourneySteps(journey?.states);
-  const waitProps = journey?.inputWaitOngoing ? { type: 'warning' } : undefined;
-
-  return (
-    <Board
-      header={<SectionTitle size="small" subtitle="The states the gateway saw the task go through" title="Journey" />}
-      main={steps.length > 0
-        ? (
-          <div className="flex flex-col gap-3">
-            <TextWithBold bold={inputWaitLabel(journey)} boldProps={waitProps} size="small" text="Waiting for input" textProps={{ type: 'secondary' }} />
-
-            <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-              {steps.map(({ duration, key, state, time }, index) => (
-                <JourneyStep key={key} duration={duration} first={index === 0} state={state} time={time} />
-              ))}
-            </div>
-          </div>
-        )
-        : <Void description="No state change recorded for this task yet." size="small" title="No journey" />}
-      width="100%"
-    />
-  );
-}
-
-// The current state has no duration yet: it shows when it began.
-function JourneyStep({ duration, first, state, time }) {
-  const at = time ? dateFormatter(time, TIME_FORMAT) : '--';
-
-  return (
-    <span className="flex items-center gap-1" title={`Since ${at}`}>
-      {!first && <Lucide icon={ChevronRight} />}
-
-      <TaskStateTag state={state} />
-
-      <span className="color-secondary-01">{duration ?? `since ${at}`}</span>
-    </span>
-  );
-}
-
-// The LLM calls tagged with this task id (X-RB-Tags a2a_task_id), summed by the gateway.
-function LlmCost({ llm }) {
-  return (
-    <Board
-      header={<SectionTitle size="small" subtitle="LLM requests tagged with this task" title="LLM cost" />}
-      main={(
-        <div className="flex flex-wrap items-center gap-x-7 gap-y-2">
-          <TextWithBold bold={formatInt(llm?.calls ?? 0)} size="small" text="Calls" textProps={{ type: 'secondary' }} />
-
-          <TextWithBold bold={formatInt(llm?.inputTokens ?? 0)} size="small" text="Input tokens" textProps={{ type: 'secondary' }} />
-
-          <TextWithBold bold={formatInt(llm?.outputTokens ?? 0)} size="small" text="Output tokens" textProps={{ type: 'secondary' }} />
-
-          <TextWithBold bold={formatCost(llm?.cost ?? 0)} size="small" text="Cost" textProps={{ type: 'secondary' }} />
-        </div>
-      )}
-      width="100%"
-    />
-  );
-}
-
-function TaskTimeline({ events = [] }) {
+function TaskTimeline({ events }) {
   const steps = taskTimelineItems(events);
+  const firstTime = steps[0]?.time;
   const callLabel = steps.length === 1 ? '· 1 call' : `· ${steps.length} calls`;
 
   const items = steps.map(({
-    key, time, title, refused, tone, fields, requestUuid,
+    denied, fields, key, method, offsetMs, requestUuid, tone,
   }) => ({
     key,
     tone,
-    title: time ? dateFormatter(time, TIME_FORMAT) : '--',
-    content: <Step fields={fields} refused={refused} requestUuid={requestUuid} title={title} />,
+    title: formatTaskDuration(offsetMs),
+    content: <Step fields={fields} title={<StepTitle denied={denied} method={method} requestUuid={requestUuid} />} />,
   }));
 
   return (
     <Board
       header={(
         <NewHeader
+          details={{ one: firstTime && <span className="text-xs"><RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} refreshInterval={RELATIVE_DATE_REFRESH_SECONDS} threshold={RELATIVE_DATE_THRESHOLD} timestamp={firstTime} withTooltip /></span> }}
           padding="none"
           title={<TextWithBold bold={callLabel} boldProps={{ type: 'secondary' }} text={<strong>Timeline</strong>} />}
         />
       )}
       main={items.length > 0
-        ? <Timeline items={items} mode="start" titleSpan={4} />
+        ? <Timeline items={items} mode="start" titleSpan={3} />
         : <Void description="No A2A call recorded for this task yet." size="small" title="No calls" />}
       mainProps={{ divider: true }}
       width="100%"
@@ -268,50 +145,25 @@ function TaskTimeline({ events = [] }) {
   );
 }
 
-function Step({ fields, refused, requestUuid, title }) {
-  return (
-    <div className="flex flex-col gap-1.5">
+function StepTitle({ denied, method, requestUuid }) {
+  if (denied) {
+    return (
       <div className="flex items-center gap-2">
-        {refused ? <Tag type="error">{title}</Tag> : <strong className="font-mono">{title}</strong>}
+        <strong className="font-mono">{method}</strong>
+
+        <Tag type="error">{`Refused · ${refusalLabel(denied)}`}</Tag>
 
         <RequestLink requestUuid={requestUuid} />
       </div>
-
-      <div className="flex flex-wrap gap-1">
-        {fields.map(({ name, value }) => (
-          <Tag key={name} type="secondary">
-            {`${name} `}
-
-            <strong>{value}</strong>
-          </Tag>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// Opens the request detail and its trace, as the Requests tab does.
-function RequestLink({ requestUuid }) {
-  const { showModal } = useModals();
-
-  if (!requestUuid) {
-    return false;
+    );
   }
 
-  const handleOnClick = () => {
-    showModal(modals.TRACE_DETAIL, { requestUuid });
-  };
-
-  return <HtmlAnchor onClick={handleOnClick}>Open request</HtmlAnchor>;
-}
-
-function IsLoading() {
   return (
-    <section aria-busy aria-label="Selected task" className="flex flex-col gap-4">
-      <Skeleton active paragraph={{ rows: 2 }} />
+    <div className="flex items-center gap-2">
+      <strong className="font-mono">{method}</strong>
 
-      <Skeleton active paragraph={{ rows: 5 }} />
-    </section>
+      <RequestLink requestUuid={requestUuid} />
+    </div>
   );
 }
 
@@ -332,20 +184,21 @@ function IsError({ error, isFetching, refetch }) {
     );
   }
 
-  return (
-    <Board
-      main={(
-        <Void
-          actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
-          description="This might be temporary, please retry later"
-          image={<Lucide icon={TriangleAlert} />}
-          size="small"
-          title="Unable to load the task"
-        />
-      )}
-      width="100%"
-    />
-  );
+  return <PanelError isFetching={isFetching} refetch={refetch} title="Unable to load the task" />;
 }
+
+const usePollingGetTaskById = (task) => {
+  const [pollingInterval, setPollingInterval] = useState(DEFAULT_POLLING_INTERVAL);
+
+  const { isError } = useGetA2aTaskByIdVertical(task, { pollingInterval });
+
+  useEffect(() => {
+    if (isError) {
+      setPollingInterval(0);
+    } else {
+      setPollingInterval(DEFAULT_POLLING_INTERVAL);
+    }
+  }, [isError]);
+};
 
 export default TaskPanel;

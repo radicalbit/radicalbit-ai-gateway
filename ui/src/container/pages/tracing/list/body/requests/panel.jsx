@@ -1,5 +1,4 @@
 import HtmlAnchor from '@Components/html-anchor';
-import Lucide from '@Components/lucide';
 import useModals, { modals } from '@Hooks/use-modals';
 import { DATE_FORMAT } from '@Src/constants';
 import { formatInt, formatMs } from '@Src/helpers/column-formatters';
@@ -7,22 +6,21 @@ import formatCost from '@Src/helpers/format-cost';
 import { useGetRequestByIdVertical, useGetRequestsWithRange } from '@State/requests/vertical-hooks';
 import {
   Board,
-  Button,
   NewHeader,
   RelativeDateTime,
   Spin,
   Tag,
   TextWithBold,
   Timeline,
-  Void,
 } from '@radicalbit/radicalbit-design-system';
-import { TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { PanelError } from '../errors';
 import { RELATIVE_DATE_REFRESH_SECONDS, RELATIVE_DATE_THRESHOLD, REQUESTS_PAGE_PARAM, SELECTED_REQUEST_PARAM } from './constants';
 import { CredentialLink, GroupLink } from './entity-links';
 import { formatOffset, requestSteps, selectedRequestUuid } from './helpers';
 import PanelSkeleton from './panel-skeleton';
 import RequestTags from './request-tags';
+import Step from './step';
 
 const STATUS_PROPS = {
   handled_error: { type: 'error' },
@@ -51,7 +49,7 @@ function RequestPanel() {
   }
 
   if (isError) {
-    return <IsError isFetching={isFetching} refetch={refetch} />;
+    return <PanelError isFetching={isFetching} refetch={refetch} title="Unable to load the request" />;
   }
 
   if (isSwitching) {
@@ -127,7 +125,7 @@ function StepByStep({ request }) {
     key,
     tone,
     title: formatOffset(offsetMs),
-    content: <Step blocking={blocking} fields={fields} type={type} />,
+    content: <Step fields={fields} title={<StepTitle blocking={blocking} type={type} />} />,
   }));
 
   return (
@@ -144,24 +142,6 @@ function StepByStep({ request }) {
       mainProps={{ divider: true }}
       width="100%"
     />
-  );
-}
-
-function Step({ blocking, fields, type }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <StepTitle blocking={blocking} type={type} />
-
-      <div className="flex flex-wrap gap-1">
-        {fields.map(({ name, value }) => (
-          <Tag key={name} type="secondary">
-            {`${name} `}
-
-            <strong>{value}</strong>
-          </Tag>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -198,23 +178,6 @@ function TraceLink({ request }) {
   }
 
   return <HtmlAnchor onClick={handleOnClick}>Open request detail and trace</HtmlAnchor>;
-}
-
-function IsError({ isFetching, refetch }) {
-  return (
-    <Board
-      main={(
-        <Void
-          actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
-          description="This might be temporary, please retry later"
-          image={<Lucide icon={TriangleAlert} />}
-          size="small"
-          title="Unable to load the request"
-        />
-      )}
-      width="100%"
-    />
-  );
 }
 
 export default RequestPanel;

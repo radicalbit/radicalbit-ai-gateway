@@ -1,4 +1,5 @@
 import HtmlAnchor from '@Components/html-anchor';
+import useModals, { modals } from '@Hooks/use-modals';
 import { PathsEnum, SEARCH_PARAMS } from '@Src/constants';
 import { useNavigate } from 'react-router-dom';
 
@@ -32,4 +33,19 @@ function GroupLink({ groupName, groupUuid }) {
   return <HtmlAnchor onClick={handleOnClick}>{groupName}</HtmlAnchor>;
 }
 
-export { CredentialLink, GroupLink };
+function RequestLink({ requestUuid }) {
+  const { showModal } = useModals();
+
+  const handleOnClick = (e) => {
+    e.stopPropagation();
+    showModal(modals.TRACE_DETAIL, { requestUuid });
+  };
+
+  if (!requestUuid) {
+    return false;
+  }
+
+  return <HtmlAnchor onClick={handleOnClick}>Open request</HtmlAnchor>;
+}
+
+export { CredentialLink, GroupLink, RequestLink };

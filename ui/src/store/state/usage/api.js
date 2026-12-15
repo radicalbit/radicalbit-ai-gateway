@@ -4,74 +4,6 @@ import eventSourceWithBackoff from '@State/event-source-with-backoff';
 import { appendTagsToParams } from '@State/tags-query-params-factory';
 import timeFiltersQueryParamFactory from '@State/time-filter-query-params-factory';
 
-const DEFAULT_A2A_CHART_STATE = {
-  chart: null,
-  isSseLoading: true,
-  isSseError: false,
-  isSseSuccess: false,
-  sseErrorMessage: null,
-};
-
-// The A2A invocation charts mirror the MCP ones: one SSE stream, the whole chart in each message.
-const a2aChartStreamQuery = (builder, { buildPath, init = () => ({}), errorMessage }) => builder.query({
-  keepUnusedDataFor: 0,
-  queryFn: () => ({ data: DEFAULT_A2A_CHART_STATE }),
-  async onCacheEntryAdded(
-    args,
-    { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
-  ) {
-    const {
-      projectUuid, routes, tags, from, to, gte,
-    } = args;
-
-    try {
-      await cacheDataLoaded;
-
-      const params = timeFiltersQueryParamFactory({ from, to, gte, init: init(args) });
-
-      if (routes && routes.length > 0) {
-        routes.forEach((route) => { params.append('routes', route); });
-      }
-
-      appendTagsToParams(params, tags);
-
-      const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents${buildPath(args)}/stream?${params.toString()}`;
-      const subscription = eventSourceWithBackoff({
-        url,
-        onMessage: (parsed) => {
-          updateCachedData(() => ({
-            chart: parsed,
-            isSseLoading: false,
-            isSseError: false,
-            isSseSuccess: true,
-            sseErrorMessage: null,
-          }));
-        },
-        onStreamError: () => {
-          updateCachedData((draft) => {
-            draft.isSseLoading = false;
-            draft.isSseError = true;
-            draft.isSseSuccess = false;
-            draft.sseErrorMessage = errorMessage;
-          });
-        },
-      });
-
-      await cacheEntryRemoved;
-      subscription.close();
-    } catch (error) {
-      console.error(error);
-
-      updateCachedData((draft) => {
-        draft.isSseLoading = false;
-        draft.isSseError = true;
-        draft.isSseSuccess = false;
-        draft.sseErrorMessage = error?.message ?? null;
-      });
-    }
-  },
-});
-
 const DEFAULT_MCP_SERVERS_CHART_STATE = {
   chart: null,
   isSseLoading: true,
@@ -97,6 +29,38 @@ const DEFAULT_MCP_BY_GROUP_STATE = {
 };
 
 const DEFAULT_MCP_BY_KEY_STATE = {
+  chart: null,
+  isSseLoading: true,
+  isSseError: false,
+  isSseSuccess: false,
+  sseErrorMessage: null,
+};
+
+const DEFAULT_A2A_AGENTS_CHART_STATE = {
+  chart: null,
+  isSseLoading: true,
+  isSseError: false,
+  isSseSuccess: false,
+  sseErrorMessage: null,
+};
+
+const DEFAULT_A2A_BY_AGENT_STATE = {
+  chart: null,
+  isSseLoading: true,
+  isSseError: false,
+  isSseSuccess: false,
+  sseErrorMessage: null,
+};
+
+const DEFAULT_A2A_BY_GROUP_STATE = {
+  chart: null,
+  isSseLoading: true,
+  isSseError: false,
+  isSseSuccess: false,
+  sseErrorMessage: null,
+};
+
+const DEFAULT_A2A_BY_KEY_STATE = {
   chart: null,
   isSseLoading: true,
   isSseError: false,
@@ -895,32 +859,243 @@ export const usageApiSlice = apiService.injectEndpoints({
       },
     }),
 
-    getA2aAgentsChartSse: a2aChartStreamQuery(builder, {
-      buildPath: () => '',
-      init: ({ groupBy }) => ({ group_by: groupBy }),
-      errorMessage: 'Unable to stream A2A agent invocations',
+    getA2aAgentsChartSse: builder.query({
+      keepUnusedDataFor: 0,
+      queryFn: () => ({ data: DEFAULT_A2A_AGENTS_CHART_STATE }),
+      async onCacheEntryAdded(
+        {
+          projectUuid, routes, tags, groupBy, from, to, gte,
+        },
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+      ) {
+        try {
+          await cacheDataLoaded;
+
+          const init = { group_by: groupBy };
+
+          const params = timeFiltersQueryParamFactory({ from, to, gte, init });
+
+          if (routes && routes.length > 0) {
+            routes.forEach((route) => { params.append('routes', route); });
+          }
+
+          appendTagsToParams(params, tags);
+
+          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/stream?${params.toString()}`;
+          const subscription = eventSourceWithBackoff({
+            url,
+            onMessage: (parsed) => {
+              updateCachedData(() => ({
+                chart: parsed,
+                isSseLoading: false,
+                isSseError: false,
+                isSseSuccess: true,
+                sseErrorMessage: null,
+              }));
+            },
+            onStreamError: () => {
+              updateCachedData((draft) => {
+                draft.isSseLoading = false;
+                draft.isSseError = true;
+                draft.isSseSuccess = false;
+                draft.sseErrorMessage = 'Unable to stream A2A agent invocations';
+              });
+            },
+          });
+
+          await cacheEntryRemoved;
+          subscription.close();
+        } catch (error) {
+          console.error(error);
+
+          updateCachedData((draft) => {
+            draft.isSseLoading = false;
+            draft.isSseError = true;
+            draft.isSseSuccess = false;
+            draft.sseErrorMessage = error?.message ?? null;
+          });
+        }
+      },
     }),
 
-    getA2aInvocationsByAgentStream: a2aChartStreamQuery(builder, {
-      buildPath: ({ agentAlias }) => `/agent/${encodeURIComponent(agentAlias)}`,
-      errorMessage: 'Unable to stream A2A invocations by agent',
+    getA2aInvocationsByAgentStream: builder.query({
+      keepUnusedDataFor: 0,
+      queryFn: () => ({ data: DEFAULT_A2A_BY_AGENT_STATE }),
+      async onCacheEntryAdded(
+        {
+          projectUuid, agentAlias, routes, tags, from, to, gte,
+        },
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+      ) {
+        try {
+          await cacheDataLoaded;
+
+          const params = timeFiltersQueryParamFactory({ from, to, gte, init: {} });
+
+          if (routes && routes.length > 0) {
+            routes.forEach((route) => { params.append('routes', route); });
+          }
+
+          appendTagsToParams(params, tags);
+
+          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/agent/${encodeURIComponent(agentAlias)}/stream?${params.toString()}`;
+          const subscription = eventSourceWithBackoff({
+            url,
+            onMessage: (parsed) => {
+              updateCachedData(() => ({
+                chart: parsed,
+                isSseLoading: false,
+                isSseError: false,
+                isSseSuccess: true,
+                sseErrorMessage: null,
+              }));
+            },
+            onStreamError: () => {
+              updateCachedData((draft) => {
+                draft.isSseLoading = false;
+                draft.isSseError = true;
+                draft.isSseSuccess = false;
+                draft.sseErrorMessage = 'Unable to stream A2A invocations by agent';
+              });
+            },
+          });
+
+          await cacheEntryRemoved;
+          subscription.close();
+        } catch (error) {
+          console.error(error);
+
+          updateCachedData((draft) => {
+            draft.isSseLoading = false;
+            draft.isSseError = true;
+            draft.isSseSuccess = false;
+            draft.sseErrorMessage = error?.message ?? null;
+          });
+        }
+      },
     }),
 
-    getA2aInvocationsByGroupStream: a2aChartStreamQuery(builder, {
-      buildPath: ({ groupUuid }) => `/group/${encodeURIComponent(groupUuid)}`,
-      errorMessage: 'Unable to stream A2A invocations by group',
+    getA2aInvocationsByGroupStream: builder.query({
+      keepUnusedDataFor: 0,
+      queryFn: () => ({ data: DEFAULT_A2A_BY_GROUP_STATE }),
+      async onCacheEntryAdded(
+        {
+          projectUuid, groupUuid, routes, tags, from, to, gte,
+        },
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+      ) {
+        try {
+          await cacheDataLoaded;
+
+          const params = timeFiltersQueryParamFactory({ from, to, gte, init: {} });
+
+          if (routes && routes.length > 0) {
+            routes.forEach((route) => { params.append('routes', route); });
+          }
+
+          appendTagsToParams(params, tags);
+
+          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/group/${encodeURIComponent(groupUuid)}/stream?${params.toString()}`;
+          const subscription = eventSourceWithBackoff({
+            url,
+            onMessage: (parsed) => {
+              updateCachedData(() => ({
+                chart: parsed,
+                isSseLoading: false,
+                isSseError: false,
+                isSseSuccess: true,
+                sseErrorMessage: null,
+              }));
+            },
+            onStreamError: () => {
+              updateCachedData((draft) => {
+                draft.isSseLoading = false;
+                draft.isSseError = true;
+                draft.isSseSuccess = false;
+                draft.sseErrorMessage = 'Unable to stream A2A invocations by group';
+              });
+            },
+          });
+
+          await cacheEntryRemoved;
+          subscription.close();
+        } catch (error) {
+          console.error(error);
+
+          updateCachedData((draft) => {
+            draft.isSseLoading = false;
+            draft.isSseError = true;
+            draft.isSseSuccess = false;
+            draft.sseErrorMessage = error?.message ?? null;
+          });
+        }
+      },
     }),
 
-    getA2aInvocationsByKeyStream: a2aChartStreamQuery(builder, {
-      buildPath: ({ keyUuid }) => `/key/${encodeURIComponent(keyUuid)}`,
-      errorMessage: 'Unable to stream A2A invocations by key',
+    getA2aInvocationsByKeyStream: builder.query({
+      keepUnusedDataFor: 0,
+      queryFn: () => ({ data: DEFAULT_A2A_BY_KEY_STATE }),
+      async onCacheEntryAdded(
+        {
+          projectUuid, keyUuid, routes, tags, from, to, gte,
+        },
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+      ) {
+        try {
+          await cacheDataLoaded;
+
+          const params = timeFiltersQueryParamFactory({ from, to, gte, init: {} });
+
+          if (routes && routes.length > 0) {
+            routes.forEach((route) => { params.append('routes', route); });
+          }
+
+          appendTagsToParams(params, tags);
+
+          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/key/${encodeURIComponent(keyUuid)}/stream?${params.toString()}`;
+          const subscription = eventSourceWithBackoff({
+            url,
+            onMessage: (parsed) => {
+              updateCachedData(() => ({
+                chart: parsed,
+                isSseLoading: false,
+                isSseError: false,
+                isSseSuccess: true,
+                sseErrorMessage: null,
+              }));
+            },
+            onStreamError: () => {
+              updateCachedData((draft) => {
+                draft.isSseLoading = false;
+                draft.isSseError = true;
+                draft.isSseSuccess = false;
+                draft.sseErrorMessage = 'Unable to stream A2A invocations by key';
+              });
+            },
+          });
+
+          await cacheEntryRemoved;
+          subscription.close();
+        } catch (error) {
+          console.error(error);
+
+          updateCachedData((draft) => {
+            draft.isSseLoading = false;
+            draft.isSseError = true;
+            draft.isSseSuccess = false;
+            draft.sseErrorMessage = error?.message ?? null;
+          });
+        }
+      },
     }),
 
     getA2aKeyUsage: builder.query({
       query: ({
         projectUuid, routes, tags, from, to, gte, page, limit,
       }) => {
-        const params = timeFiltersQueryParamFactory({ from, to, gte, init: {} });
+        const init = {};
+
+        const params = timeFiltersQueryParamFactory({ from, to, gte, init });
 
         if (routes && routes.length > 0) {
           routes.forEach((route) => { params.append('routes', route); });

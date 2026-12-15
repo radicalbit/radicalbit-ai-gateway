@@ -2,9 +2,9 @@ import {
   Board, NewHeader, Skeleton,
 } from '@radicalbit/radicalbit-design-system';
 
-function PanelSkeleton() {
+function PanelSkeleton({ label = 'Selected request' }) {
   return (
-    <section aria-busy aria-label="Selected request" className="flex flex-col gap-4">
+    <section aria-busy aria-label={label} className="flex flex-col gap-4">
       <Skeleton active paragraph={false} title={{ width: '80%' }} />
 
       <Board

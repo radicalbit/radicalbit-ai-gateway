@@ -1,31 +1,29 @@
-import { CredentialLink, GroupLink } from '@Container/pages/tracing/list/body/requests/entity-links';
 import { DATE_FORMAT } from '@Src/constants';
 import { formatInt, formatText } from '@Src/helpers/column-formatters';
-import { RelativeDateTime } from '@radicalbit/radicalbit-design-system';
-import { toMillis } from './helpers';
+import formatCost from '@Src/helpers/format-cost';
+import { RelativeDateTime, Tag } from '@radicalbit/radicalbit-design-system';
+import { RELATIVE_DATE_REFRESH_SECONDS, RELATIVE_DATE_THRESHOLD } from '../requests/constants';
+import { CredentialLink, GroupLink, RequestLink } from '../requests/entity-links';
+import { PROCESSING_TAG } from './constants';
+import { formatTaskDuration, journeyDurationLabel } from './helpers';
+import RefusalTag from './refusal-tag';
 import TaskId from './task-id';
 import TaskStateTag from './task-state-tag';
 
-function Owner({ ownerKeyName, ownerGroupName, ownerGroupUuid }) {
+function Caller({ groupName, groupUuid, keyName }) {
   return (
     <div className="flex flex-col">
-      <CredentialLink apiKeyName={ownerKeyName} />
+      <CredentialLink apiKeyName={keyName} />
 
       <span className="text-xs">
-        <GroupLink groupName={ownerGroupName} groupUuid={ownerGroupUuid} />
+        <GroupLink groupName={groupName} groupUuid={groupUuid} />
       </span>
     </div>
   );
 }
 
-function Updated({ updatedAt }) {
-  const timestamp = toMillis(updatedAt);
-
-  if (!timestamp) {
-    return '--';
-  }
-
-  return <RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} timestamp={timestamp} withTooltip />;
+function Timestamp({ seconds }) {
+  return <RelativeDateTime format={DATE_FORMAT} formatTooltip={DATE_FORMAT} refreshInterval={RELATIVE_DATE_REFRESH_SECONDS} threshold={RELATIVE_DATE_THRESHOLD} timestamp={seconds * 1000} withTooltip />;
 }
 
 const columns = [
@@ -45,13 +43,13 @@ const columns = [
     title: 'State',
     dataIndex: 'state',
     align: 'left',
-    render: (state, { denied }) => <TaskStateTag denied={denied} state={state} />,
+    render: (state) => <TaskStateTag state={state} />,
   },
   {
     title: 'Created by',
     dataIndex: 'ownerKeyName',
     align: 'left',
-    render: (_, record) => <Owner {...record} />,
+    render: (_, { ownerGroupName, ownerGroupUuid, ownerKeyName }) => <Caller groupName={ownerGroupName} groupUuid={ownerGroupUuid} keyName={ownerKeyName} />,
   },
   {
     title: 'Hops',
@@ -69,15 +67,127 @@ const columns = [
     title: 'Updated',
     dataIndex: 'updatedAt',
     align: 'right',
-    render: (updatedAt) => <Updated updatedAt={updatedAt} />,
+    render: (updatedAt) => <Timestamp seconds={updatedAt} />,
   },
 ];
 
-// The same table lists the refused calls: their reason in the State column, their caller and their time.
-const REFUSED_TITLES = { state: 'Reason', ownerKeyName: 'Caller', updatedAt: 'Time' };
+const refusedCallColumns = [
+  {
+    title: 'Agent',
+    dataIndex: 'agentAlias',
+    align: 'left',
+    render: formatText,
+  },
+  {
+    title: 'Method',
+    dataIndex: 'method',
+    align: 'left',
+    render: formatText,
+  },
+  {
+    title: 'Reason',
+    dataIndex: 'denied',
+    align: 'left',
+    render: (denied) => <RefusalTag denied={denied} />,
+  },
+  {
+    title: 'Caller',
+    dataIndex: 'keyName',
+    align: 'left',
+    render: (_, { groupName, groupUuid, keyName }) => <Caller groupName={groupName} groupUuid={groupUuid} keyName={keyName} />,
+  },
+  {
+    title: 'Hops',
+    dataIndex: 'hops',
+    align: 'right',
+    render: formatInt,
+  },
+  {
+    title: 'Route',
+    dataIndex: 'routeName',
+    align: 'left',
+    render: formatText,
+  },
+  {
+    title: 'Time',
+    dataIndex: 'timestamp',
+    align: 'right',
+    render: (timestamp) => <Timestamp seconds={timestamp} />,
+  },
+];
 
-const refusedColumns = columns.map((column) => ({ ...column, title: REFUSED_TITLES[column.dataIndex] ?? column.title }));
+const journeyColumns = [
+  {
+    title: 'Start',
+    dataIndex: 'offsetMs',
+    align: 'left',
+    render: formatTaskDuration,
+  },
+  {
+    title: 'State',
+    dataIndex: 'state',
+    align: 'left',
+    render: (state, { processing }) => (processing ? <Tag type={PROCESSING_TAG.type}>Processing</Tag> : <TaskStateTag state={state} />),
+  },
+  {
+    title: 'Duration',
+    dataIndex: 'durationMs',
+    align: 'right',
+    render: (_, row) => journeyDurationLabel(row),
+  },
+  {
+    title: 'Cause',
+    dataIndex: 'cause',
+    align: 'left',
+    render: (cause, { requestUuid }) => (
+      <div className="flex flex-wrap items-center gap-x-2">
+        {cause}
 
-export { refusedColumns };
+        <RequestLink requestUuid={requestUuid} />
+      </div>
+    ),
+  },
+];
+
+const llmCallColumns = [
+  {
+    title: 'Time',
+    dataIndex: 'timestamp',
+    align: 'left',
+    render: (timestamp) => <Timestamp seconds={timestamp} />,
+  },
+  {
+    title: 'Model',
+    dataIndex: 'model',
+    align: 'left',
+    render: formatText,
+  },
+  {
+    title: 'Input tokens',
+    dataIndex: 'inputTokens',
+    align: 'right',
+    render: formatInt,
+  },
+  {
+    title: 'Output tokens',
+    dataIndex: 'outputTokens',
+    align: 'right',
+    render: formatInt,
+  },
+  {
+    title: 'Cost',
+    dataIndex: 'cost',
+    align: 'right',
+    render: formatCost,
+  },
+  {
+    title: '',
+    dataIndex: 'requestUuid',
+    align: 'right',
+    render: (requestUuid) => <RequestLink requestUuid={requestUuid} />,
+  },
+];
+
+export { journeyColumns, llmCallColumns, refusedCallColumns };
 
 export default columns;

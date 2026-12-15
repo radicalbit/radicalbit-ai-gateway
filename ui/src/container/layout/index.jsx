@@ -80,7 +80,7 @@ const observability = (hasLeftColumnCollapsed) => ({
 });
 
 const groups = (hasLeftColumnCollapsed) => ({
-  position: 13,
+  position: 12,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '7', shape: 'circle' }] }}>Groups</CollapsedTitle> : 'Groups',
   icon: <Lucide icon={Users} size="md" />,
   key: PathsEnum.GROUPS,
@@ -88,7 +88,7 @@ const groups = (hasLeftColumnCollapsed) => ({
 });
 
 const keys = (hasLeftColumnCollapsed) => ({
-  position: 14,
+  position: 13,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '8', shape: 'circle' }] }}>Credentials</CollapsedTitle> : 'Credentials',
   icon: <Lucide icon={Key} size="md" />,
   key: PathsEnum.CREDENTIALS,
@@ -96,7 +96,7 @@ const keys = (hasLeftColumnCollapsed) => ({
 });
 
 const alerts = (hasLeftColumnCollapsed) => ({
-  position: 15,
+  position: 14,
   title: hasLeftColumnCollapsed ? <CollapsedTitle keys={{ mac: [{ label: 'Ctrl' }, { label: '9', shape: 'circle' }] }}>Alert</CollapsedTitle> : 'Alert',
   icon: <Lucide icon={Settings2} size="md" />,
   key: PathsEnum.ALERTS,
@@ -115,8 +115,8 @@ const allRoutes = (hasLeftColumnCollapsed) => [
     usage(hasLeftColumnCollapsed),
     observability(hasLeftColumnCollapsed),
   ]),
-  divider('separator2', 11),
-  group('manage-header', 'Manage', 12, hasLeftColumnCollapsed, [
+  divider('separator2', 10),
+  group('manage-header', 'Manage', 11, hasLeftColumnCollapsed, [
     groups(hasLeftColumnCollapsed),
     keys(hasLeftColumnCollapsed),
     alerts(hasLeftColumnCollapsed),
