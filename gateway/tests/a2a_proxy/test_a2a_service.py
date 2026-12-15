@@ -40,7 +40,7 @@ from radicalbit_ai_gateway.utils.exceptions import (
 A2A_SERVICE = 'radicalbit_ai_gateway.services.a2a_service'
 KEY = KEYS['key-workflow']
 CONFIG = gateway_config()
-[INDEXER] = [a for a in CONFIG.a2a_agents or [] if a.alias == 'indexer']
+[INDEXER] = [a for a in CONFIG.a2a_agents or [] if a.agent_id == 'indexer']
 
 
 @pytest.fixture(autouse=True)
@@ -321,7 +321,7 @@ async def test_recording_never_fails_the_call():
 # ---------------------------------------------------------------------------
 
 
-async def _refuse(error: AppError, body: Any = None, alias: str = 'indexer') -> Any:
+async def _refuse(error: AppError, body: Any = None, agent_id: str = 'indexer') -> Any:
     service, _ = _service()
     request = _request(body or rpc('GetTask', {'id': 't1'}, rid='r1'))
     ctx = RequestEventContext.get_or_create(request)
@@ -333,7 +333,7 @@ async def _refuse(error: AppError, body: Any = None, alias: str = 'indexer') -> 
         request_uuid='request-uuid',
         project_name='proj',
         route_name='agents',
-        alias=alias,
+        agent_id=agent_id,
     )
 
 
@@ -388,10 +388,12 @@ async def test_a_refusal_records_the_task_the_call_named(
     )
 
 
-async def test_a_refusal_for_an_agent_the_route_lacks_records_no_alias(
+async def test_a_refusal_for_an_agent_the_route_lacks_records_no_agent_id(
     recorded_events: list[dict[str, Any]],
 ):
-    await _refuse(A2aError('Not here', 404, code='a2a_agent_not_found'), alias='nope')
+    await _refuse(
+        A2aError('Not here', 404, code='a2a_agent_not_found'), agent_id='nope'
+    )
 
     [event] = a2a_events(recorded_events)
     assert a2a_columns(event)['agent'] == ''
@@ -431,7 +433,7 @@ def test_authorized_carries_the_agent_and_the_routes_hop_limit(
         request_uuid='request-uuid',
         project_name='proj',
         route_name='agents',
-        alias='indexer',
+        agent_id='indexer',
         key_details=KEY,
         max_hops=max_hops,
     )
@@ -440,7 +442,7 @@ def test_authorized_carries_the_agent_and_the_routes_hop_limit(
 
 
 @pytest.mark.parametrize(
-    ('route_name', 'alias', 'code'),
+    ('route_name', 'agent_id', 'code'),
     [
         pytest.param('agents', 'nope', 'a2a_agent_not_found', id='unknown-agent'),
         pytest.param('other', 'indexer', 'a2a_agent_not_found', id='other-route'),
@@ -448,11 +450,11 @@ def test_authorized_carries_the_agent_and_the_routes_hop_limit(
     ],
 )
 def test_an_agent_the_route_does_not_expose_is_404(
-    route_name: str, alias: str, code: str
+    route_name: str, agent_id: str, code: str
 ):
     service, _ = _service()
 
     with pytest.raises(A2aError) as raised:
-        service.route_agent(_request(), 'proj', route_name, alias)
+        service.route_agent(_request(), 'proj', route_name, agent_id)
 
     assert (raised.value.status_code, raised.value.code) == (404, code)

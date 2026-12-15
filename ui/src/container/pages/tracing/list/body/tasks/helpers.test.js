@@ -56,7 +56,7 @@ describe('refusalLabel', () => {
 
 describe('taskKey', () => {
   it('names the task by route, agent and id, keeping a slash of the id apart', () => {
-    expect(taskKey({ routeName: 'support', agentAlias: 'researcher', taskId: 'a/b' })).toBe('support/researcher/a%2Fb');
+    expect(taskKey({ routeName: 'support', agentId: 'researcher', taskId: 'a/b' })).toBe('support/researcher/a%2Fb');
   });
 });
 
@@ -128,8 +128,8 @@ describe('taskTimelineItems', () => {
 });
 
 const CATALOG = [
-  { routeName: 'support', agents: [{ alias: 'researcher' }, { alias: 'writer' }] },
-  { routeName: 'billing', agents: [{ alias: 'researcher' }, { alias: 'auditor' }] },
+  { routeName: 'support', agents: [{ agentId: 'researcher' }, { agentId: 'writer' }] },
+  { routeName: 'billing', agents: [{ agentId: 'researcher' }, { agentId: 'auditor' }] },
   { routeName: 'chat', agents: [] },
 ];
 

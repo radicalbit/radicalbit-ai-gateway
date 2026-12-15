@@ -3,7 +3,7 @@
 -- columns of migrations 009 and 010. One A2A_INVOCATION event is written per
 -- JSON-RPC call to an agent behind a route, refusals included.
 --
--- Two are bounded, so LowCardinality. The agent alias is checked against the
+-- Two are bounded, so LowCardinality. The agent id is checked against the
 -- route's configured agents before it is recorded, and is empty when it did
 -- not resolve. A2A_DENIED is the refusal reason the gateway names, empty when
 -- the call was forwarded.

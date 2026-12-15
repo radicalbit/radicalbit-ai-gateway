@@ -41,7 +41,7 @@ const chartWidthAndHeight = {
   height: '25rem',
 };
 
-const UNRESOLVED_ALIAS_LABEL = 'Unresolved alias';
+const UNRESOLVED_AGENT_LABEL = 'Unresolved agent';
 
 const GROUP_BY_OPTIONS = [
   { value: A2A_GROUP_BY.groups.key, label: A2A_GROUP_BY.groups.label },
@@ -167,7 +167,7 @@ function IsSuccess({ chart }) {
   const nameToId = useGetNameToId(chart?.data);
 
   const series = useMemo(() => (chart?.data || []).map(({ name, data: d }) => ({
-    name: name || UNRESOLVED_ALIAS_LABEL,
+    name: name || UNRESOLVED_AGENT_LABEL,
     data: d || [],
   })), [chart?.data]);
 

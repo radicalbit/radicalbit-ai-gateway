@@ -8,10 +8,10 @@ from radicalbit_ai_gateway.services.a2a_catalog_service import A2aCatalogService
 
 BASE_URL = 'http://gw.test/'
 INDEXER = A2aAgent(
-    alias='indexer', url='http://indexer:9101/', headers={'X-Agent-Token': 's3cret'}
+    agent_id='indexer', url='http://indexer:9101/', headers={'X-Agent-Token': 's3cret'}
 )
-PDF = A2aAgent(alias='pdf-generator', url='http://pdf:9102', card_path='/card.json')
-GHOST = A2aAgent(alias='ghost', url='http://ghost:9103')
+PDF = A2aAgent(agent_id='pdf-generator', url='http://pdf:9102', card_path='/card.json')
+GHOST = A2aAgent(agent_id='ghost', url='http://ghost:9103')
 
 CARDS = {
     'http://indexer:9101/.well-known/agent-card.json': {

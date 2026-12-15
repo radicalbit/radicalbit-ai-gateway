@@ -17,7 +17,7 @@ from radicalbit_ai_gateway.a2a_proxy.upstream_client import (
 from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
 
 AGENT = A2aAgent(
-    alias='indexer',
+    agent_id='indexer',
     url='http://indexer.test/rpc',
     headers={'X-Agent-Key': 'agent-secret'},
 )
@@ -159,7 +159,7 @@ async def test_an_unreachable_agent_is_a_sanitized_upstream_error():
     with pytest.raises(A2aUpstreamError) as raised:
         await _send(_refusing_client())
 
-    assert (raised.value.alias, raised.value.code, raised.value.message) == (
+    assert (raised.value.agent_id, raised.value.code, raised.value.message) == (
         'indexer',
         -32603,
         "Upstream agent 'indexer' unreachable",
@@ -286,7 +286,7 @@ async def test_a_bad_card_is_an_upstream_error(response: httpx.Response):
     with pytest.raises(A2aUpstreamError) as raised:
         await Recorder(response).client().get_card(AGENT)
 
-    assert raised.value.alias == 'indexer'
+    assert raised.value.agent_id == 'indexer'
 
 
 async def test_an_unreachable_card_is_a_sanitized_upstream_error():

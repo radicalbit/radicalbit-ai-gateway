@@ -139,13 +139,13 @@ class _TaskStatuses:
         task_dao: A2aTaskDAO,
         project_uuid: UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         resumed_task_id: str | None,
     ) -> None:
         self._task_dao = task_dao
         self._project_uuid = project_uuid
         self._route_name = route_name
-        self._agent_alias = agent_alias
+        self._agent_id = agent_id
         self._resumed_task_id = resumed_task_id
         self._arrived_at = datetime.now(tz=UTC)
         self._states: dict[str, str | None] = {}
@@ -159,7 +159,7 @@ class _TaskStatuses:
             return []
         if update.task_id not in self._states:
             stored = await self._task_dao.get(
-                self._project_uuid, self._route_name, self._agent_alias, update.task_id
+                self._project_uuid, self._route_name, self._agent_id, update.task_id
             )
             self._states[update.task_id] = stored.state if stored else None
         previous = self._states[update.task_id]
@@ -219,12 +219,12 @@ class A2aService:
         return agents
 
     def route_agent(
-        self, request: Request, project_name: str, route_name: str, alias: str
+        self, request: Request, project_name: str, route_name: str, agent_id: str
     ) -> A2aAgent:
-        """Return the route's agent ``alias``; raise a 404 if the route does
+        """Return the route's agent ``agent_id``; raise a 404 if the route does
         not expose it.
         """
-        _, agent = self._route_agent(request, project_name, route_name, alias)
+        _, agent = self._route_agent(request, project_name, route_name, agent_id)
         return agent
 
     def authorized(
@@ -234,7 +234,7 @@ class A2aService:
         request_uuid: str,
         project_name: str,
         route_name: str,
-        alias: str,
+        agent_id: str,
         key_details: KeyDetails,
         max_hops: int | None,
     ) -> A2aAuthorizedRequest:
@@ -242,7 +242,7 @@ class A2aService:
         request is for, for :meth:`dispatch`. ``max_hops`` is the route's hop
         limit, if it sets one.
         """
-        entry, agent = self._route_agent(request, project_name, route_name, alias)
+        entry, agent = self._route_agent(request, project_name, route_name, agent_id)
         return A2aAuthorizedRequest(
             request_uuid=request_uuid,
             project_name=project_name,
@@ -262,7 +262,7 @@ class A2aService:
         request_uuid: str,
         project_name: str,
         route_name: str,
-        alias: str,
+        agent_id: str,
     ) -> A2aDispatchResult:
         """Answer a request admission refused, recording what it asked under
         the caller's identity if both the key and the route are known.
@@ -272,7 +272,7 @@ class A2aService:
         """
         logger.warning('A2A request refused: %s', error.log_message)
         call = self._refused_call(
-            request, request_uuid, project_name, route_name, alias
+            request, request_uuid, project_name, route_name, agent_id
         )
         try:
             body = json.loads(await request.body())
@@ -304,7 +304,7 @@ class A2aService:
         record the call, once it is answered.
         """
         agent = authorized.agent
-        call = A2aCall(authorized.event_envelope(), agent=agent.alias)
+        call = A2aCall(authorized.event_envelope(), agent=agent.agent_id)
         raw_body = await request.body()
         try:
             body = json.loads(raw_body)
@@ -327,7 +327,7 @@ class A2aService:
         params = body.get('params')
         if not isinstance(params, dict):
             params = {}
-        set_a2a_attributes(method=method, agent=agent.alias)
+        set_a2a_attributes(method=method, agent=agent.agent_id)
 
         # Hop counting is cooperative: it only works if agents propagate the
         # header on their own calls through the gateway.
@@ -367,7 +367,7 @@ class A2aService:
             self._task_dao,
             project_uuid,
             authorized.route_name,
-            agent.alias,
+            agent.agent_id,
             task_id if method in a2a_jsonrpc.SEND_METHODS else None,
         )
 
@@ -402,7 +402,7 @@ class A2aService:
                 await self._task_dao.upsert(
                     project_uuid,
                     authorized.route_name,
-                    agent.alias,
+                    agent.agent_id,
                     update,
                     owner,
                     hops,
@@ -450,7 +450,7 @@ class A2aService:
             tasks=[
                 A2aRouteTaskDTO(
                     id=row.task_id,
-                    agent=row.agent_alias,
+                    agent=row.agent_id,
                     context_id=row.context_id,
                     state=row.state,
                     hops=row.hops,
@@ -480,13 +480,13 @@ class A2aService:
 
     @classmethod
     def _route_agent(
-        cls, request: Request, project_name: str, route_name: str, alias: str
+        cls, request: Request, project_name: str, route_name: str, agent_id: str
     ) -> tuple[ProjectEntry, A2aAgent]:
         entry, agents = cls._route(request, project_name, route_name)
-        agent = next((a for a in agents if a.alias == alias), None)
+        agent = next((a for a in agents if a.agent_id == agent_id), None)
         if agent is None:
             raise A2aError(
-                f"Unknown agent '{alias}' on '{project_name}/{route_name}'",
+                f"Unknown agent '{agent_id}' on '{project_name}/{route_name}'",
                 404,
                 code='a2a_agent_not_found',
             )
@@ -498,7 +498,7 @@ class A2aService:
         request_uuid: str,
         project_name: str,
         route_name: str,
-        alias: str,
+        agent_id: str,
     ) -> A2aCall:
         """Return a call admission refused, with its event envelope if the
         caller authenticated and the project configures the route.
@@ -521,10 +521,10 @@ class A2aService:
             project_uuid=str(entry.uuid),
             project_name=project_name,
         )
-        # The alias as MCP records a server: only if the route has it.
+        # The agent id as MCP records a server: only if the route has it.
         agents = entry.config.get_route_a2a_agents(route_name)
-        known = any(agent.alias == alias for agent in agents)
-        return A2aCall(identity.event_fields(), agent=alias if known else '')
+        known = any(agent.agent_id == agent_id for agent in agents)
+        return A2aCall(identity.event_fields(), agent=agent_id if known else '')
 
     def _refusal(
         self,

@@ -95,12 +95,12 @@ def gateway_config(agents_route: dict[str, Any] | None = None) -> GatewayConfig:
             'cache': {'redis_host': 'localhost', 'redis_port': 6379},
             'a2a_agents': [
                 {
-                    'alias': 'indexer',
+                    'agent_id': 'indexer',
                     'url': 'http://indexer.test',
                     'headers': {'X-Agent-Key': 'agent-secret'},
                 },
-                {'alias': 'pdf-generator', 'url': 'http://pdf.test'},
-                {'alias': 'ghost', 'url': 'http://down.test'},
+                {'agent_id': 'pdf-generator', 'url': 'http://pdf.test'},
+                {'agent_id': 'ghost', 'url': 'http://down.test'},
             ],
             'routes': {
                 ROUTE: {
@@ -139,16 +139,16 @@ class InMemoryA2aTaskDAO(A2aTaskDAO):
 
     @override
     async def get(
-        self, project_uuid: uuid.UUID, route_name: str, agent_alias: str, task_id: str
+        self, project_uuid: uuid.UUID, route_name: str, agent_id: str, task_id: str
     ) -> A2aTask | None:
-        return self.rows.get((project_uuid, route_name, agent_alias, task_id))
+        return self.rows.get((project_uuid, route_name, agent_id, task_id))
 
     @override
     async def upsert(
         self,
         project_uuid: uuid.UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         update: A2aTaskUpdate,
         owner: A2aTaskOwner,
         hops: int,
@@ -156,13 +156,13 @@ class InMemoryA2aTaskDAO(A2aTaskDAO):
         if self.fail_upserts:
             raise RuntimeError('store down')
         now = datetime.now(tz=UTC)
-        key = (project_uuid, route_name, agent_alias, update.task_id)
+        key = (project_uuid, route_name, agent_id, update.task_id)
         row = self.rows.get(key)
         if row is None:
             self.rows[key] = A2aTask(
                 project_uuid=project_uuid,
                 route_name=route_name,
-                agent_alias=agent_alias,
+                agent_id=agent_id,
                 task_id=update.task_id,
                 context_id=update.context_id,
                 state=update.state,
@@ -183,7 +183,7 @@ class InMemoryA2aTaskDAO(A2aTaskDAO):
         project_uuid: uuid.UUID,
         route_name: str,
         owner_key_uuid: uuid.UUID,
-        agent_alias: str | None = None,
+        agent_id: str | None = None,
     ) -> list[A2aTask]:
         return [
             row
@@ -191,7 +191,7 @@ class InMemoryA2aTaskDAO(A2aTaskDAO):
             if row.project_uuid == project_uuid
             and row.route_name == route_name
             and row.owner_key_uuid == owner_key_uuid
-            and agent_alias in (None, row.agent_alias)
+            and agent_id in (None, row.agent_id)
         ]
 
 

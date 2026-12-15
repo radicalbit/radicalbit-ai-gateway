@@ -112,7 +112,7 @@ _A2A_CONFIG_PREFIX = (
     + _DEFAULT_ROUTE
     + '    a2a_agents: [indexer]\n'
     + 'a2a_agents:\n'
-    + '  - alias: indexer\n'
+    + '  - agent_id: indexer\n'
     + '    url: http://indexer:9101\n'
     + '    headers:\n'
 )

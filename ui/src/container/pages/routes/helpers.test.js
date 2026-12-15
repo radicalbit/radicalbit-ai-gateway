@@ -3,13 +3,13 @@ import { routeA2aAgents } from './helpers';
 
 describe('routeA2aAgents', () => {
   const planner = {
-    alias: 'planner', url: 'http://planner', reachable: true, card: { name: 'Planner' },
+    agentId: 'planner', url: 'http://planner', reachable: true, card: { name: 'Planner' },
   };
   const writer = {
-    alias: 'writer', url: 'http://writer', reachable: false, card: null,
+    agentId: 'writer', url: 'http://writer', reachable: false, card: null,
   };
   const catalog = [
-    { routeName: 'other', agents: [{ alias: 'planner', url: 'http://elsewhere', reachable: true, card: null }] },
+    { routeName: 'other', agents: [{ agentId: 'planner', url: 'http://elsewhere', reachable: true, card: null }] },
     { routeName: 'travel', agents: [writer, planner] },
   ];
 
@@ -17,11 +17,11 @@ describe('routeA2aAgents', () => {
     expect(routeA2aAgents(catalog, 'travel', ['planner', 'writer'])).toEqual([planner, writer]);
   });
 
-  it('keeps an alias the catalog does not list, with no card', () => {
-    expect(routeA2aAgents(catalog, 'travel', ['critic'])).toEqual([{ alias: 'critic', url: null, card: null }]);
+  it('keeps an agent id the catalog does not list, with no card', () => {
+    expect(routeA2aAgents(catalog, 'travel', ['critic'])).toEqual([{ agentId: 'critic', url: null, card: null }]);
   });
 
-  it('keeps every alias when there is no catalog', () => {
-    expect(routeA2aAgents(undefined, 'travel', ['critic'])).toEqual([{ alias: 'critic', url: null, card: null }]);
+  it('keeps every agent id when there is no catalog', () => {
+    expect(routeA2aAgents(undefined, 'travel', ['critic'])).toEqual([{ agentId: 'critic', url: null, card: null }]);
   });
 });

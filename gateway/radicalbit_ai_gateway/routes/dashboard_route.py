@@ -1144,13 +1144,13 @@ class DashboardRoute:
                 await asyncio.sleep(10)
 
         @router.get(
-            '/projects/{project_uuid}/routes/a2a/agents/agent/{alias}/stream',
+            '/projects/{project_uuid}/routes/a2a/agents/agent/{agent_id}/stream',
             status_code=200,
             response_class=EventSourceResponse,
         )
         async def stream_a2a_agents_chart_by_agent(
             project_uuid: UUID,
-            alias: str,
+            agent_id: str,
             routes: Annotated[list[str] | None, Query()] = None,
             _gte: Annotated[
                 int | None,
@@ -1167,7 +1167,7 @@ class DashboardRoute:
             async for tick in a2a_entity_ticks(
                 project_uuid=project_uuid,
                 group_by='agents',
-                entity_value=alias,
+                entity_value=agent_id,
                 routes=routes,
                 _gte=_gte,
                 _from=_from,

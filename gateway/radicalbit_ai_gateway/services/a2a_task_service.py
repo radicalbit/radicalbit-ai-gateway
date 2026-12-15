@@ -63,7 +63,7 @@ def _task_dto(
 ) -> A2aTaskDTO:
     return A2aTaskDTO(
         route_name=task.route_name,
-        agent_alias=task.agent_alias,
+        agent_id=task.agent_id,
         task_id=task.task_id,
         context_id=task.context_id,
         state=task.state,
@@ -82,7 +82,7 @@ def _refused_call_dto(row: Any) -> A2aRefusedCallDTO:
         timestamp=int(row.timestamp.timestamp()),
         request_uuid=row.request_uuid,
         route_name=row.route_name,
-        agent_alias=row.agent_alias,
+        agent_id=row.agent_id,
         method=row.method,
         hops=row.hops,
         denied=row.denied,
@@ -203,24 +203,24 @@ class A2aTaskService:
     ) -> A2aAgentDTO:
         if isinstance(card, BaseException):
             return A2aAgentDTO(
-                alias=agent.alias, url=agent.url, reachable=False, card=None
+                agent_id=agent.agent_id, url=agent.url, reachable=False, card=None
             )
         return A2aAgentDTO(
-            alias=agent.alias, url=agent.url, reachable=True, card=_card_dto(card)
+            agent_id=agent.agent_id, url=agent.url, reachable=True, card=_card_dto(card)
         )
 
     async def get_tasks(
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
-        agent_alias: str | None,
+        agent_id: str | None,
         state: str | None,
         params: Params,
     ) -> Page[A2aTaskDTO]:
         page = await self.task_dao.list_paginated(
             project_uuid=project_uuid,
             route_names=route_names,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             state=state,
             params=params,
         )
@@ -231,7 +231,7 @@ class A2aTaskService:
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
-        agent_alias: str | None,
+        agent_id: str | None,
         _from: datetime | None,
         _to: datetime | None,
         params: Params,
@@ -240,7 +240,7 @@ class A2aTaskService:
         page = await self.event_dao.get_a2a_refused_calls_paginated(
             project_uuid=project_uuid,
             route_names=route_names,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             _from=_from,
             _to=_to,
             params=params,
@@ -250,7 +250,7 @@ class A2aTaskService:
         return Page[A2aRefusedCallDTO].create(items, params, total=page.total)
 
     async def get_task_detail(
-        self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
+        self, project_uuid: UUID, route_name: str, agent_id: str, task_id: str
     ) -> A2aTaskDetailDTO:
         """Return a task, the A2A invocations that named it, the states it went
         through and the LLM usage tagged with it.
@@ -258,26 +258,26 @@ class A2aTaskService:
         row = await self.task_dao.get_with_owner_names(
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=task_id,
         )
         if row is None:
             raise GatewayNotFoundError(
-                f"A2A task '{task_id}' of '{route_name}/{agent_alias}' not found"
+                f"A2A task '{task_id}' of '{route_name}/{agent_id}' not found"
             )
         task = _task_dto(*row)
         since = row[0].created_at - TASK_EVENTS_SLACK
         events = await self.event_dao.get_a2a_task_events(
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=task_id,
             since=since,
         )
         statuses = await self.event_dao.get_a2a_task_statuses(
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=task_id,
             since=since,
         )

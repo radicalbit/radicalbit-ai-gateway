@@ -68,7 +68,7 @@ function TaskPanel() {
 
 function TaskDetail({ detail }) {
   const {
-    agentAlias, ownerGroupName, ownerGroupUuid, ownerKeyName, routeName, state, taskId,
+    agentId, ownerGroupName, ownerGroupUuid, ownerKeyName, routeName, state, taskId,
   } = detail.task;
 
   return (
@@ -80,7 +80,7 @@ function TaskDetail({ detail }) {
         icon={<CopyToClipboard link={taskId} tooltip={{ mouseEnterDelay: 0 }} />}
         keyName={ownerKeyName}
         routeName={routeName}
-        title={agentAlias}
+        title={agentId}
         titleSuffix={<TaskStateTag state={state} />}
       />
 

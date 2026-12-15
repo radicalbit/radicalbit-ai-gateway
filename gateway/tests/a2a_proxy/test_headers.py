@@ -8,7 +8,7 @@ from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
 
 
 def _agent(**kwargs) -> A2aAgent:
-    return A2aAgent(alias='indexer', url='http://indexer.test', **kwargs)
+    return A2aAgent(agent_id='indexer', url='http://indexer.test', **kwargs)
 
 
 def test_a2a_headers_are_forwarded_and_the_gateway_key_is_not():

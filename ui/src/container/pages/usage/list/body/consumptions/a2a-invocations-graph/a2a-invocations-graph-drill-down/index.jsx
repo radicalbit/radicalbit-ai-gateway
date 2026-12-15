@@ -46,7 +46,7 @@ const chartWidthAndHeight = {
   height: '25rem',
 };
 
-const UNRESOLVED_ALIAS_LABEL = 'Unresolved alias';
+const UNRESOLVED_AGENT_LABEL = 'Unresolved agent';
 
 function A2aInvocationsGraphDrillDown() {
   const [retryNonce, setRetryNonce] = useState(0);
@@ -154,7 +154,7 @@ function IsSuccess({ chart }) {
   const chartRef = useRef(null);
 
   const series = useMemo(() => (chart?.data || []).map(({ name, data: d }) => ({
-    name: name || UNRESOLVED_ALIAS_LABEL,
+    name: name || UNRESOLVED_AGENT_LABEL,
     data: d || [],
   })), [chart?.data]);
 
@@ -251,7 +251,7 @@ const useA2aDrillDownChart = (retryNonce) => {
   const isKeys = a2aDrillDownEntity === A2A_GROUP_BY.credentials.key;
 
   const agentResult = useGetA2aInvocationsByAgentStreamWithRange(
-    { agentAlias: a2aDrillDownId, routes, retryNonce },
+    { agentId: a2aDrillDownId, routes, retryNonce },
     { skip: !isAgents },
   );
 

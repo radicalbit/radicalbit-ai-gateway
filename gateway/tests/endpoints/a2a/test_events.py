@@ -254,7 +254,7 @@ async def test_a_rate_limited_call_records_a_refusal(
     assert _invocation(recorded_events)['denied'] == 'limit_exceeded'
 
 
-async def test_an_unknown_agent_records_a_refusal_without_its_alias(
+async def test_an_unknown_agent_records_a_refusal_without_its_agent_id(
     gw: Gateway, recorded_events: list[dict[str, Any]]
 ):
     await gw.rpc('SendMessage', send_params(), agent='made-up')

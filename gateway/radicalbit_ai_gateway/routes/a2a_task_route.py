@@ -57,7 +57,7 @@ class A2aTaskRoute:
             return await a2a_task_service.get_tasks(
                 project_uuid=project_uuid,
                 route_names=routes,
-                agent_alias=agent,
+                agent_id=agent,
                 state=state,
                 params=Params(page=_page, size=_limit),
             )
@@ -81,7 +81,7 @@ class A2aTaskRoute:
             return await a2a_task_service.get_refused_calls(
                 project_uuid=project_uuid,
                 route_names=routes,
-                agent_alias=agent,
+                agent_id=agent,
                 _from=datetime.fromtimestamp(_from, timezone.utc) if _from else None,
                 _to=datetime.fromtimestamp(_to, timezone.utc) if _to else None,
                 params=Params(page=_page, size=_limit),
@@ -89,18 +89,18 @@ class A2aTaskRoute:
             )
 
         @router.get(
-            '/projects/{project_uuid}/a2a/tasks/{route_name}/{agent_alias}/{task_id}',
+            '/projects/{project_uuid}/a2a/tasks/{route_name}/{agent_id}/{task_id}',
             status_code=200,
             response_model=A2aTaskDetailDTO,
         )
         async def get_a2a_task(
-            project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
+            project_uuid: UUID, route_name: str, agent_id: str, task_id: str
         ):
             await project_service.validate_exists(project_uuid)
             return await a2a_task_service.get_task_detail(
                 project_uuid=project_uuid,
                 route_name=route_name,
-                agent_alias=agent_alias,
+                agent_id=agent_id,
                 task_id=task_id,
             )
 

@@ -37,7 +37,7 @@ class A2aAgentDTO(BaseModel):
     ``card`` is null when the agent's card can't be read.
     """
 
-    alias: str
+    agent_id: str
     url: str
     reachable: bool
     card: A2aAgentCardDTO | None
@@ -64,7 +64,7 @@ class A2aTaskDTO(BaseModel):
     """
 
     route_name: str
-    agent_alias: str
+    agent_id: str
     task_id: str
     context_id: str | None
     state: str | None
@@ -105,14 +105,14 @@ class A2aTaskEventDTO(BaseModel):
 class A2aRefusedCallDTO(BaseModel):
     """One A2A invocation the gateway refused before any task existed.
 
-    ``agent_alias`` is the agent the caller named. Key and group names are
+    ``agent_id`` is the agent the caller named. Key and group names are
     the ones the event recorded. ``timestamp`` is epoch seconds.
     """
 
     timestamp: int
     request_uuid: UUID
     route_name: str
-    agent_alias: str
+    agent_id: str
     method: str
     hops: int
     denied: str

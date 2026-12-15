@@ -1935,7 +1935,7 @@ class EventDAO:
         event_type: EventType,
         project_uuid: UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         task_id: str,
         since: datetime,
     ) -> list[ColumnElement[Any]]:
@@ -1944,7 +1944,7 @@ class EventDAO:
         conditions = [
             T.c['EVENT_TYPE'] == event_type.value,
             T.c['ROUTE_NAME'] == route_name,
-            T.c['A2A_AGENT'] == agent_alias,
+            T.c['A2A_AGENT'] == agent_id,
             T.c['A2A_TASK_ID'] == task_id,
         ]
         self._add_project_filter(conditions, project_uuid)
@@ -1955,7 +1955,7 @@ class EventDAO:
         self,
         project_uuid: UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         task_id: str,
         since: datetime,
     ) -> list[Row[*tuple[Any, ...]]]:
@@ -1967,7 +1967,7 @@ class EventDAO:
             event_type=EventType.A2A_INVOCATION,
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=task_id,
             since=since,
         )
@@ -1994,7 +1994,7 @@ class EventDAO:
         self,
         project_uuid: UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         task_id: str,
         since: datetime,
     ) -> list[Row[*tuple[Any, ...]]]:
@@ -2007,7 +2007,7 @@ class EventDAO:
             event_type=EventType.A2A_TASK_STATUS,
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=task_id,
             since=since,
         )
@@ -2029,7 +2029,7 @@ class EventDAO:
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
-        agent_alias: str | None,
+        agent_id: str | None,
         _from: datetime | None,
         _to: datetime | None,
         params: Params,
@@ -2052,8 +2052,8 @@ class EventDAO:
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
             conditions.append(T.c['ROUTE_NAME'].in_(route_names))
-        if agent_alias is not None:
-            conditions.append(T.c['A2A_AGENT'] == agent_alias)
+        if agent_id is not None:
+            conditions.append(T.c['A2A_AGENT'] == agent_id)
         add_time_window(conditions, T.c, _from, _to)
 
         hour = F.toUnixTimestamp(F.toStartOfHour(T.c['TIMESTAMP']))
@@ -2085,7 +2085,7 @@ class EventDAO:
                 T.c['TIMESTAMP'].label('timestamp'),
                 T.c['REQUEST_UUID'].label('request_uuid'),
                 T.c['ROUTE_NAME'].label('route_name'),
-                T.c['A2A_AGENT'].label('agent_alias'),
+                T.c['A2A_AGENT'].label('agent_id'),
                 T.c['A2A_METHOD'].label('method'),
                 T.c['A2A_HOPS'].label('hops'),
                 T.c['A2A_DENIED'].label('denied'),

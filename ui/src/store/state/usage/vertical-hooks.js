@@ -138,11 +138,11 @@ const useGetA2aAgentsChartSseWithRange = ({ routes, groupBy, retryNonce }, optio
   }, options);
 };
 
-const useGetA2aInvocationsByAgentStreamWithRange = ({ agentAlias, routes, retryNonce }, options) => {
+const useGetA2aInvocationsByAgentStreamWithRange = ({ agentId, routes, retryNonce }, options) => {
   const { gte, from, to, tags, projectUuid } = useQueryRangeParams();
 
   return useGetA2aInvocationsByAgentStreamQuery({
-    projectUuid, agentAlias, routes, tags, gte, from, to, retryNonce,
+    projectUuid, agentId, routes, tags, gte, from, to, retryNonce,
   }, options);
 };
 

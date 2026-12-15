@@ -134,16 +134,16 @@ class GatewayConfig(BaseModel):
         return [servers_by_alias[alias] for alias in route.mcp_servers]
 
     @property
-    def a2a_agents_by_alias(self) -> dict[str, A2aAgent]:
-        return {a.alias: a for a in (self.a2a_agents or [])}
+    def a2a_agents_by_id(self) -> dict[str, A2aAgent]:
+        return {a.agent_id: a for a in (self.a2a_agents or [])}
 
     def get_route_a2a_agents(self, route_name: str) -> list[A2aAgent]:
-        """Resolve a route's A2A agent aliases to their top-level definitions."""
+        """Resolve a route's A2A agent ids to their top-level definitions."""
         route = self.routes.get(route_name)
         if route is None or not route.a2a_agents:
             return []
-        agents_by_alias = self.a2a_agents_by_alias
-        return [agents_by_alias[alias] for alias in route.a2a_agents]
+        agents_by_id = self.a2a_agents_by_id
+        return [agents_by_id[agent_id] for agent_id in route.a2a_agents]
 
     @property
     def is_semantic_caching_enable(self) -> bool:
@@ -666,25 +666,27 @@ class GatewayConfig(BaseModel):
     @model_validator(mode='after')
     def validate_a2a_agents(self) -> Self:
         """Validate top-level A2A agent definitions and route references."""
-        aliases = [a.alias for a in (self.a2a_agents or [])]
-        lowered = [a.lower() for a in aliases]
+        agent_ids = [a.agent_id for a in (self.a2a_agents or [])]
+        lowered = [a.lower() for a in agent_ids]
         if len(lowered) != len(set(lowered)):
             dup_lower = {a for a in lowered if lowered.count(a) > 1}
-            duplicates = sorted({a for a in aliases if a.lower() in dup_lower})
+            duplicates = sorted({a for a in agent_ids if a.lower() in dup_lower})
             raise ValueError(
-                'All a2a_agents must have unique aliases (case-insensitively). '
+                'All a2a_agents must have unique agent_id (case-insensitively). '
                 f'Duplicates found: {", ".join(duplicates)}'
             )
 
-        defined = set(aliases)
+        defined = set(agent_ids)
         for route_name, route in self.routes.items():
-            route_aliases = route.a2a_agents or []
-            if len(route_aliases) != len(set(route_aliases)):
-                dups = sorted({a for a in route_aliases if route_aliases.count(a) > 1})
+            route_agent_ids = route.a2a_agents or []
+            if len(route_agent_ids) != len(set(route_agent_ids)):
+                dups = sorted(
+                    {a for a in route_agent_ids if route_agent_ids.count(a) > 1}
+                )
                 raise ValueError(
                     f"Route '{route_name}': duplicate a2a_agents: {', '.join(dups)}"
                 )
-            missing = sorted([a for a in route_aliases if a not in defined])
+            missing = sorted([a for a in route_agent_ids if a not in defined])
             if missing:
                 raise ValueError(
                     f"Route '{route_name}': a2a_agents not declared in top-level a2a_agents: {', '.join(missing)}"

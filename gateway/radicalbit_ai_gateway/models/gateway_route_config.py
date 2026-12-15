@@ -94,7 +94,7 @@ class GatewayRouteConfig(BaseModel):
     responses: RouteResponses = None
     a2a_agents: list[str] | None = Field(
         default=None,
-        description='Aliases of top-level A2A agents exposed on this route.',
+        description='Ids of top-level A2A agents exposed on this route.',
     )
     a2a_max_hops: int | None = Field(
         default=None,

@@ -25,7 +25,7 @@ def upgrade() -> None:
         'a2a_task',
         sa.Column('PROJECT_UUID', sa.UUID(), nullable=False),
         sa.Column('ROUTE_NAME', sa.VARCHAR(), nullable=False),
-        sa.Column('AGENT_ALIAS', sa.VARCHAR(), nullable=False),
+        sa.Column('AGENT_ID', sa.VARCHAR(), nullable=False),
         sa.Column('TASK_ID', sa.VARCHAR(), nullable=False),
         sa.Column('CONTEXT_ID', sa.VARCHAR(), nullable=True),
         sa.Column('STATE', sa.VARCHAR(), nullable=True),
@@ -38,7 +38,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint(
             'PROJECT_UUID',
             'ROUTE_NAME',
-            'AGENT_ALIAS',
+            'AGENT_ID',
             'TASK_ID',
             name=op.f('pk_a2a_task'),
         ),

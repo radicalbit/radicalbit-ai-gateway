@@ -92,12 +92,12 @@ class A2aRoute:
         # Public, as agent cards are: an agent discovers its peers' cards
         # before it holds a key for them.
         @router.get(
-            '/{project_name}/{route_name}/a2a/agents/{alias}/.well-known/agent-card.json'
+            '/{project_name}/{route_name}/a2a/agents/{agent_id}/.well-known/agent-card.json'
         )
         async def a2a_agent_card(
-            request: Request, project_name: str, route_name: str, alias: str
+            request: Request, project_name: str, route_name: str, agent_id: str
         ) -> dict[str, Any]:
-            agent = a2a_service.route_agent(request, project_name, route_name, alias)
+            agent = a2a_service.route_agent(request, project_name, route_name, agent_id)
             try:
                 return await catalog.card(
                     str(request.base_url), project_name, route_name, agent
@@ -108,13 +108,13 @@ class A2aRoute:
         # Admitted as on /v1, with A2A's own rules. A refusal answers as a
         # JSON-RPC error over HTTP 200, with the request's id, as A2A clients
         # expect every answer of a JSON-RPC endpoint.
-        @router.post('/{project_name}/{route_name}/a2a/agents/{alias}')
+        @router.post('/{project_name}/{route_name}/a2a/agents/{agent_id}')
         @endpoint('a2a_request')
         async def a2a_post(
             request: Request,
             project_name: str,
             route_name: str,
-            alias: str,
+            agent_id: str,
             gateway_routes: dict[str, GatewayRoute] = Depends(get_gateway_routes),
             request_uuid: str = Depends(get_request_uuid),
         ) -> Response:
@@ -127,7 +127,7 @@ class A2aRoute:
                     request_uuid=request_uuid,
                     project_name=project_name,
                     route_name=route_name,
-                    alias=alias,
+                    agent_id=agent_id,
                     key_details=admitted.key_details,
                     max_hops=admitted.scope.route.gateway_route_config.a2a_max_hops,
                 )
@@ -138,7 +138,7 @@ class A2aRoute:
                     request_uuid=request_uuid,
                     project_name=project_name,
                     route_name=route_name,
-                    alias=alias,
+                    agent_id=agent_id,
                 )
                 return _response(refusal)
             return _response(await a2a_service.dispatch(request, authorized))

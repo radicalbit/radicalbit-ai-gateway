@@ -36,8 +36,8 @@ class A2aTask(Reflected, BaseTable, BaseDAO):
     route_name: Mapped[str] = mapped_column(
         'ROUTE_NAME', VARCHAR(), nullable=False, primary_key=True
     )
-    agent_alias: Mapped[str] = mapped_column(
-        'AGENT_ALIAS', VARCHAR(), nullable=False, primary_key=True
+    agent_id: Mapped[str] = mapped_column(
+        'AGENT_ID', VARCHAR(), nullable=False, primary_key=True
     )
     task_id: Mapped[str] = mapped_column(
         'TASK_ID', VARCHAR(), nullable=False, primary_key=True

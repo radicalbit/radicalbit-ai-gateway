@@ -34,7 +34,7 @@ def _scope(path: str, method: str = 'POST') -> dict[str, Any]:
 
 
 MCP_ROUTE = '/{project_name}/{route_name}/mcp'
-A2A_ROUTE = '/{project_name}/{route_name}/a2a/agents/{alias}'
+A2A_ROUTE = '/{project_name}/{route_name}/a2a/agents/{agent_id}'
 
 
 @pytest.mark.parametrize(

@@ -195,7 +195,7 @@ async def test_a_quiet_window_is_an_empty_chart_and_the_dao_gets_every_filter(
 
 @CHARTS
 async def test_one_zero_filled_series_per_agent_or_method_on_a_shared_axis(method):
-    """Agent aliases, or an agent's methods, are their own names and carry
+    """Agent ids, or an agent's methods, are their own names and carry
     no uuid.
     """
     service = _service()

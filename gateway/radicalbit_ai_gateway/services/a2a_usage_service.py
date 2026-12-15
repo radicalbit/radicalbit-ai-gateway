@@ -110,7 +110,7 @@ class A2aUsageService:
     ) -> A2aAgentChartDataDTO:
         """One entity's A2A invocations over time.
 
-        A group or key is one series, the entity itself. An agent alias
+        A group or key is one series, the entity itself. An agent id
         splits into one series per JSON-RPC method of its calls.
         """
         _from_utc, _to_utc, timezone_offset_seconds = prepare_chart_time_range(
@@ -200,7 +200,7 @@ class A2aUsageService:
     ) -> dict[str, tuple[str, UUID | None]]:
         """Map each raw grouping value to its display name and uuid.
 
-        An agent alias, or a method inside one agent, is its own name.
+        An agent id, or a method inside one agent, is its own name.
         """
         if group_by == 'agents':
             return {value: (value, None) for value in group_by_values}

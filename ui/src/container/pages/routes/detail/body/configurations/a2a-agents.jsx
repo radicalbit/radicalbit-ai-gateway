@@ -37,7 +37,7 @@ function Agents() {
   const { name } = useParams();
 
   const { data: route } = useGetRouteByNameWithRange(name);
-  const aliases = route?.configuration?.a2aAgents || [];
+  const agentIds = route?.configuration?.a2aAgents || [];
 
   const {
     data, isError, isLoading, isFetching, isSuccess, refetch,
@@ -57,22 +57,22 @@ function Agents() {
 
   return (
     <div className="grid grid-cols-2 gap-4">
-      {routeA2aAgents(data, name, aliases).map((agent) => (
-        <AgentCard key={agent.alias} agent={agent} />
+      {routeA2aAgents(data, name, agentIds).map((agent) => (
+        <AgentCard key={agent.agentId} agent={agent} />
       ))}
     </div>
   );
 }
 
-function AgentCard({ agent: { alias, url, card } }) {
-  const title = card?.name || alias;
+function AgentCard({ agent: { agentId, url, card } }) {
+  const title = card?.name || agentId;
 
   return (
     <Board
       header={(
         <SectionTitle
           size="small"
-          subtitle={title !== alias ? alias : undefined}
+          subtitle={title !== agentId ? agentId : undefined}
           title={title}
           titlePrefix={<Lucide icon={Bot} />}
         />

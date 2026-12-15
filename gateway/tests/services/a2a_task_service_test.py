@@ -29,8 +29,8 @@ GROUP_UUID = UUID('550e8400-e29b-41d4-a716-446655440003')
 CREATED = dt.datetime(2025, 1, 8, 10, 0, 0, tzinfo=dt.timezone.utc)
 SINCE = CREATED - TASK_EVENTS_SLACK
 
-INDEXER = A2aAgent(alias='indexer', url='http://indexer:9101')
-GHOST = A2aAgent(alias='ghost', url='http://ghost:9103')
+INDEXER = A2aAgent(agent_id='indexer', url='http://indexer:9101')
+GHOST = A2aAgent(agent_id='ghost', url='http://ghost:9103')
 CARD = {
     'name': 'Indexer',
     'description': 'Indexes contracts',
@@ -66,7 +66,7 @@ def _task(task_id: str = 't1') -> A2aTask:
     return A2aTask(
         project_uuid=PROJECT_UUID,
         route_name='agents',
-        agent_alias='indexer',
+        agent_id='indexer',
         task_id=task_id,
         context_id='c1',
         state='TASK_STATE_WORKING',
@@ -124,7 +124,7 @@ async def _detail(service: A2aTaskService):
     return await service.get_task_detail(
         project_uuid=PROJECT_UUID,
         route_name='agents',
-        agent_alias='indexer',
+        agent_id='indexer',
         task_id='t1',
     )
 
@@ -142,7 +142,7 @@ async def test_agents_lists_each_route_with_its_agents_and_their_cards():
             'routeName': 'agents',
             'agents': [
                 {
-                    'alias': 'indexer',
+                    'agentId': 'indexer',
                     'url': 'http://indexer:9101',
                     'reachable': True,
                     'card': {
@@ -178,7 +178,7 @@ async def test_an_agent_whose_card_cannot_be_read_is_listed_unreachable():
     )
 
     assert route.agents[0].model_dump(by_alias=True) == {
-        'alias': 'ghost',
+        'agentId': 'ghost',
         'url': 'http://ghost:9103',
         'reachable': False,
         'card': None,
@@ -205,7 +205,7 @@ async def test_tasks_rows_become_dtos_in_the_dao_page_envelope():
     assert (res.total, res.page, res.size) == (3, 2, 1)
     assert res.items[0].model_dump(by_alias=True) == {
         'routeName': 'agents',
-        'agentAlias': 'indexer',
+        'agentId': 'indexer',
         'taskId': 't1',
         'contextId': 'c1',
         'state': 'TASK_STATE_WORKING',
@@ -233,7 +233,7 @@ async def test_tasks_pass_every_filter_to_the_dao():
     service.task_dao.list_paginated.assert_awaited_once_with(
         project_uuid=PROJECT_UUID,
         route_names=['agents'],
-        agent_alias='indexer',
+        agent_id='indexer',
         state='TASK_STATE_WORKING',
         params=params,
     )
@@ -247,7 +247,7 @@ async def test_refused_calls_rows_become_dtos_in_the_dao_page_envelope():
         timestamp=CREATED,
         request_uuid=request_uuid,
         route_name='agents',
-        agent_alias='indexer',
+        agent_id='indexer',
         method='SendMessage',
         hops=5,
         denied='hop_limit',
@@ -267,7 +267,7 @@ async def test_refused_calls_rows_become_dtos_in_the_dao_page_envelope():
         'timestamp': int(CREATED.timestamp()),
         'requestUuid': request_uuid,
         'routeName': 'agents',
-        'agentAlias': 'indexer',
+        'agentId': 'indexer',
         'method': 'SendMessage',
         'hops': 5,
         'denied': 'hop_limit',
@@ -289,7 +289,7 @@ async def test_refused_calls_pass_every_filter_to_the_dao():
     await service.get_refused_calls(
         project_uuid=PROJECT_UUID,
         route_names=['agents'],
-        agent_alias='indexer',
+        agent_id='indexer',
         _from=CREATED,
         _to=_to,
         params=params,
@@ -299,7 +299,7 @@ async def test_refused_calls_pass_every_filter_to_the_dao():
     service.event_dao.get_a2a_refused_calls_paginated.assert_awaited_once_with(
         project_uuid=PROJECT_UUID,
         route_names=['agents'],
-        agent_alias='indexer',
+        agent_id='indexer',
         _from=CREATED,
         _to=_to,
         params=params,
@@ -425,7 +425,7 @@ async def test_task_detail_reads_the_events_since_before_the_task_was_created():
 
     await _detail(service)
 
-    task = {'route_name': 'agents', 'agent_alias': 'indexer', 'task_id': 't1'}
+    task = {'route_name': 'agents', 'agent_id': 'indexer', 'task_id': 't1'}
     events.assert_awaited_once_with(project_uuid=PROJECT_UUID, since=SINCE, **task)
     statuses.assert_awaited_once_with(project_uuid=PROJECT_UUID, since=SINCE, **task)
     llm.assert_awaited_once_with(project_uuid=PROJECT_UUID, task_id='t1', since=SINCE)

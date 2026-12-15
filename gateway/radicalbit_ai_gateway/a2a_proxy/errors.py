@@ -10,14 +10,16 @@ class A2aUpstreamError(Exception):
     """Failure while calling an upstream A2A agent: for its card, or for a
     JSON-RPC request.
 
-    ``message`` must stay sanitized (alias only — never url or headers); full
+    ``message`` must stay sanitized (agent id only — never url or headers); full
     detail is logged at the raise site. Deliberately not an ``AppError``: on
     the JSON-RPC endpoint an upstream failure is a JSON-RPC error body over
     HTTP 200, not an HTTP error response.
     """
 
-    def __init__(self, alias: str, message: str, code: int = JSON_RPC_UPSTREAM_ERROR):
+    def __init__(
+        self, agent_id: str, message: str, code: int = JSON_RPC_UPSTREAM_ERROR
+    ):
         super().__init__(message)
-        self.alias = alias
+        self.agent_id = agent_id
         self.message = message
         self.code = code

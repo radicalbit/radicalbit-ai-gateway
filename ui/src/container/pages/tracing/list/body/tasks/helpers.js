@@ -9,7 +9,7 @@ const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86400;
 
-const taskKey = ({ routeName, agentAlias, taskId }) => [routeName, agentAlias, taskId]
+const taskKey = ({ routeName, agentId, taskId }) => [routeName, agentId, taskId]
   .map(encodeURIComponent)
   .join('/');
 
@@ -217,13 +217,13 @@ const journeyBarWidths = (rows = [], minPercent = 4) => {
 };
 
 const agentFilterOptions = (catalog = [], selectedRoutes = []) => {
-  const aliases = catalog
+  const agentIds = catalog
     .filter(({ routeName }) => selectedRoutes.length === 0 || selectedRoutes.includes(routeName))
-    .flatMap(({ agents = [] }) => agents.map(({ alias }) => alias));
+    .flatMap(({ agents = [] }) => agents.map(({ agentId }) => agentId));
 
-  return [...new Set(aliases)]
+  return [...new Set(agentIds)]
     .sort((a, b) => a.localeCompare(b))
-    .map((alias) => ({ label: alias, value: alias }));
+    .map((agentId) => ({ label: agentId, value: agentId }));
 };
 
 export {

@@ -77,7 +77,7 @@ class RequestEventMiddleware:
 
     @staticmethod
     def is_a2a_rpc_request(scope: Scope) -> bool:
-        """Match ``POST /{project_name}/{route_name}/a2a/agents/{alias}``, the
+        """Match ``POST /{project_name}/{route_name}/a2a/agents/{agent_id}``, the
         A2A JSON-RPC endpoint: the only A2A request counted as a request.
         """
         if scope.get('method') != 'POST':

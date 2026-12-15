@@ -26,7 +26,7 @@ function RefusedCallPanel() {
   }
 
   const {
-    agentAlias, denied, groupName, groupUuid, hops, keyName, method, routeName, timestamp,
+    agentId, denied, groupName, groupUuid, hops, keyName, method, routeName, timestamp,
   } = call;
 
   return (
@@ -37,7 +37,7 @@ function RefusedCallPanel() {
         groupUuid={groupUuid}
         keyName={keyName}
         routeName={routeName}
-        title={agentAlias}
+        title={agentId}
         titleSuffix={<RefusalTag denied={denied} />}
       />
 

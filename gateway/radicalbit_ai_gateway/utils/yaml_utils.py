@@ -115,7 +115,9 @@ def check_no_literal_secrets_in_mcp_servers(
     ``parsed`` must come from :func:`_parse_yaml_with_secrets`, where every
     ``!secret`` value is already replaced by :data:`SECRET_PLACEHOLDER`.
     """
-    return _literal_secrets_in(parsed, yaml_str, 'mcp_servers', ('headers', 'env'))
+    return _literal_secrets_in(
+        parsed, yaml_str, 'mcp_servers', 'alias', ('headers', 'env')
+    )
 
 
 def check_no_literal_secrets_in_a2a_agents(
@@ -125,13 +127,14 @@ def check_no_literal_secrets_in_a2a_agents(
     ``a2a_agents[].headers``. ``parsed`` as for
     :func:`check_no_literal_secrets_in_mcp_servers`.
     """
-    return _literal_secrets_in(parsed, yaml_str, 'a2a_agents', ('headers',))
+    return _literal_secrets_in(parsed, yaml_str, 'a2a_agents', 'agent_id', ('headers',))
 
 
 def _literal_secrets_in(
     parsed: dict[str, Any],
     yaml_str: str,
     section: str,
+    id_key: str,
     block_names: tuple[str, ...],
 ) -> list[str]:
     violations: list[str] = []
@@ -141,7 +144,7 @@ def _literal_secrets_in(
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        alias = entry.get('alias', '<unknown>')
+        entry_id = entry.get(id_key, '<unknown>')
         for block_name in block_names:
             block = entry.get(block_name) or {}
             if not isinstance(block, dict):
@@ -156,7 +159,7 @@ def _literal_secrets_in(
                 line = _find_key_line(yaml_str, key)
                 loc = f' (line {line})' if line else ''
                 violations.append(
-                    f'{section}[{alias}].{block_name}.{key}{loc}: '
+                    f'{section}[{entry_id}].{block_name}.{key}{loc}: '
                     'literal value for a sensitive key; use a !secret reference'
                 )
     return violations

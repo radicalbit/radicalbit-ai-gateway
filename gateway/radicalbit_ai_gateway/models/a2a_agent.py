@@ -11,11 +11,11 @@ DEFAULT_A2A_MAX_HOPS = 3
 class A2aAgent(BaseModel, Generic[SecretValue]):
     model_config = ConfigDict(extra='forbid')
 
-    alias: str = Field(
+    agent_id: str = Field(
         ...,
         description=(
-            'Unique alias for the A2A agent; the agent is exposed on a route at '
-            "'/{project}/{route}/a2a/agents/{alias}'."
+            'Unique id of the A2A agent configuration; the agent is exposed on a '
+            "route at '/{project}/{route}/a2a/agents/{agent_id}'."
         ),
         examples=['indexer', 'pdf-generator'],
     )
@@ -41,20 +41,20 @@ class A2aAgent(BaseModel, Generic[SecretValue]):
         ),
     )
 
-    @field_validator('alias')
+    @field_validator('agent_id')
     @classmethod
-    def validate_alias(cls, v: str) -> str:
-        alias = v.strip()
-        if not alias:
-            raise ValueError('A2A agent alias must not be empty.')
-        if any(c.isspace() for c in alias):
-            raise ValueError(f"A2A agent alias '{alias}' must not contain whitespace.")
-        if '/' in alias:
+    def validate_agent_id(cls, v: str) -> str:
+        agent_id = v.strip()
+        if not agent_id:
+            raise ValueError('A2A agent_id must not be empty.')
+        if any(c.isspace() for c in agent_id):
+            raise ValueError(f"A2A agent_id '{agent_id}' must not contain whitespace.")
+        if '/' in agent_id:
             raise ValueError(
-                f"A2A agent alias '{alias}' must not contain '/' "
+                f"A2A agent_id '{agent_id}' must not contain '/' "
                 '(it is a segment of the agent URL).'
             )
-        return alias
+        return agent_id
 
     def to_json(self) -> dict[str, Any]:
         """Return what tracing records for the agent: everything but its url

@@ -111,7 +111,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
         return await self.event_dao.get_a2a_task_events(
             project_uuid=PROJECT_A,
             route_name='agents',
-            agent_alias='indexer',
+            agent_id='indexer',
             task_id='t1',
             since=SINCE,
         )
@@ -120,7 +120,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
         return await self.event_dao.get_a2a_task_statuses(
             project_uuid=PROJECT_A,
             route_name='agents',
-            agent_alias='indexer',
+            agent_id='indexer',
             task_id='t1',
             since=SINCE,
         )
@@ -128,7 +128,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
     async def refused_calls(
         self,
         route_names: list[str] | None = None,
-        agent_alias: str | None = None,
+        agent_id: str | None = None,
         _from: dt.datetime | None = None,
         _to: dt.datetime | None = None,
         tags: list[str] | None = None,
@@ -138,7 +138,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
         return await self.event_dao.get_a2a_refused_calls_paginated(
             project_uuid=PROJECT_A,
             route_names=route_names,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             _from=_from,
             _to=_to,
             params=Params(page=page, size=size),
@@ -282,7 +282,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
 
         assert (
             call.route_name,
-            call.agent_alias,
+            call.agent_id,
             call.method,
             call.hops,
             call.denied,
@@ -315,7 +315,7 @@ class EventDAOA2aTaskTest(DatabaseIntegrationClickhouse):
             [refused(timestamp=_at(0)), refused(timestamp=_at(1), a2a_agent='pdf')]
         )
 
-        assert await self.refused_times(agent_alias='indexer') == (1, [_at(0)])
+        assert await self.refused_times(agent_id='indexer') == (1, [_at(0)])
 
     async def test_refused_calls_are_narrowed_by_window_and_tags(self):
         self.insert(

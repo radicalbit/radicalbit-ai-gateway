@@ -2,10 +2,10 @@ import InfoPopover from '@Components/info-popover';
 import { DEFAULT_A2A_MAX_HOPS } from '../../../../constants';
 
 function Agents({ configuration }) {
-  const aliases = configuration?.a2aAgents || [];
+  const agentIds = configuration?.a2aAgents || [];
   const maxHops = configuration?.a2aMaxHops ?? DEFAULT_A2A_MAX_HOPS;
 
-  if (aliases.length === 0) {
+  if (agentIds.length === 0) {
     return '--';
   }
 
@@ -16,8 +16,8 @@ function Agents({ configuration }) {
           <strong>A2A agents</strong>
 
           <div className="flex flex-col">
-            {aliases.map((alias) => (
-              <div key={alias}>{alias}</div>
+            {agentIds.map((agentId) => (
+              <div key={agentId}>{agentId}</div>
             ))}
           </div>
 
@@ -26,7 +26,7 @@ function Agents({ configuration }) {
       )}
       minWidth="200"
     >
-      {aliases.length}
+      {agentIds.length}
     </InfoPopover>
   );
 }

@@ -28,7 +28,7 @@ class A2aKeyUsageDTO(BaseModel):
 class A2aAgentChartDataSeriesDTO(BaseModel):
     """One line on the A2A invocations chart.
 
-    ``uuid`` is null when the series is an agent alias or a JSON-RPC method,
+    ``uuid`` is null when the series is an agent id or a JSON-RPC method,
     whose name is the identifier.
     """
 

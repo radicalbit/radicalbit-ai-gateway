@@ -29,7 +29,7 @@ function Timestamp({ seconds }) {
 const columns = [
   {
     title: 'Agent',
-    dataIndex: 'agentAlias',
+    dataIndex: 'agentId',
     align: 'left',
     render: formatText,
   },
@@ -74,7 +74,7 @@ const columns = [
 const refusedCallColumns = [
   {
     title: 'Agent',
-    dataIndex: 'agentAlias',
+    dataIndex: 'agentId',
     align: 'left',
     render: formatText,
   },

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 
 class A2aCatalogAgentDTO(BaseModel):
-    """An agent of the route: its alias, where the gateway serves its card,
+    """An agent of the route: its agent id, where the gateway serves its card,
     and the card.
     """
 

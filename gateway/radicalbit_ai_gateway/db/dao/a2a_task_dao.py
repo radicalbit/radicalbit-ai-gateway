@@ -20,14 +20,14 @@ class A2aTaskDAO:
         self.db = database
 
     async def get(
-        self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
+        self, project_uuid: UUID, route_name: str, agent_id: str, task_id: str
     ) -> A2aTask | None:
         async with self.db.begin_session() as session:
             return await session.scalar(
                 select(A2aTask).where(
                     A2aTask.project_uuid == project_uuid,
                     A2aTask.route_name == route_name,
-                    A2aTask.agent_alias == agent_alias,
+                    A2aTask.agent_id == agent_id,
                     A2aTask.task_id == task_id,
                 )
             )
@@ -36,7 +36,7 @@ class A2aTaskDAO:
         self,
         project_uuid: UUID,
         route_name: str,
-        agent_alias: str,
+        agent_id: str,
         update: A2aTaskUpdate,
         owner: A2aTaskOwner,
         hops: int,
@@ -52,7 +52,7 @@ class A2aTaskDAO:
         stmt = insert(A2aTask).values(
             project_uuid=project_uuid,
             route_name=route_name,
-            agent_alias=agent_alias,
+            agent_id=agent_id,
             task_id=update.task_id,
             context_id=update.context_id,
             state=update.state,
@@ -68,7 +68,7 @@ class A2aTaskDAO:
             index_elements=[
                 A2aTask.project_uuid,
                 A2aTask.route_name,
-                A2aTask.agent_alias,
+                A2aTask.agent_id,
                 A2aTask.task_id,
             ],
             set_={
@@ -87,7 +87,7 @@ class A2aTaskDAO:
         project_uuid: UUID,
         route_name: str,
         owner_key_uuid: UUID,
-        agent_alias: str | None = None,
+        agent_id: str | None = None,
     ) -> list[A2aTask]:
         """List the tasks a key owns on a route, oldest first."""
         stmt = select(A2aTask).where(
@@ -95,9 +95,7 @@ class A2aTaskDAO:
             A2aTask.route_name == route_name,
             A2aTask.owner_key_uuid == owner_key_uuid,
         )
-        stmt = filter_if(
-            stmt, agent_alias is not None, A2aTask.agent_alias == agent_alias
-        )
+        stmt = filter_if(stmt, agent_id is not None, A2aTask.agent_id == agent_id)
         async with self.db.begin_session() as session:
             result = await session.scalars(stmt.order_by(A2aTask.created_at))
             return list(result.all())
@@ -118,12 +116,12 @@ class A2aTaskDAO:
         )
 
     async def get_with_owner_names(
-        self, project_uuid: UUID, route_name: str, agent_alias: str, task_id: str
+        self, project_uuid: UUID, route_name: str, agent_id: str, task_id: str
     ) -> Row[*tuple[Any, ...]] | None:
         stmt = self._with_owner_names().where(
             A2aTask.project_uuid == project_uuid,
             A2aTask.route_name == route_name,
-            A2aTask.agent_alias == agent_alias,
+            A2aTask.agent_id == agent_id,
             A2aTask.task_id == task_id,
         )
         async with self.db.begin_session() as session:
@@ -133,7 +131,7 @@ class A2aTaskDAO:
         self,
         project_uuid: UUID,
         route_names: list[str] | None,
-        agent_alias: str | None,
+        agent_id: str | None,
         state: str | None,
         params: Params,
     ) -> Page[Row[*tuple[Any, ...]]]:
@@ -145,15 +143,15 @@ class A2aTaskDAO:
         # three-column select
         if route_names is not None:
             stmt = stmt.where(A2aTask.route_name.in_(route_names))
-        if agent_alias is not None:
-            stmt = stmt.where(A2aTask.agent_alias == agent_alias)
+        if agent_id is not None:
+            stmt = stmt.where(A2aTask.agent_id == agent_id)
         if state is not None:
             stmt = stmt.where(A2aTask.state == state)
         # A total order, so a task never shows up on two pages
         stmt = stmt.order_by(
             A2aTask.updated_at.desc(),
             A2aTask.route_name,
-            A2aTask.agent_alias,
+            A2aTask.agent_id,
             A2aTask.task_id,
         )
         async with self.db.begin_session() as session:

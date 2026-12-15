@@ -923,7 +923,7 @@ export const usageApiSlice = apiService.injectEndpoints({
       queryFn: () => ({ data: DEFAULT_A2A_BY_AGENT_STATE }),
       async onCacheEntryAdded(
         {
-          projectUuid, agentAlias, routes, tags, from, to, gte,
+          projectUuid, agentId, routes, tags, from, to, gte,
         },
         { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
       ) {
@@ -938,7 +938,7 @@ export const usageApiSlice = apiService.injectEndpoints({
 
           appendTagsToParams(params, tags);
 
-          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/agent/${encodeURIComponent(agentAlias)}/stream?${params.toString()}`;
+          const url = `${API_BASE_URL}/projects/${projectUuid}/routes/a2a/agents/agent/${encodeURIComponent(agentId)}/stream?${params.toString()}`;
           const subscription = eventSourceWithBackoff({
             url,
             onMessage: (parsed) => {

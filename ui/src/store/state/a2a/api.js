@@ -64,8 +64,8 @@ export const a2aApiSlice = apiService.injectEndpoints({
 
     getA2aTaskById: builder.query({
       providesTags: () => [API_TAGS.TRACING],
-      query: ({ projectUuid, routeName, agentAlias, taskId }) => ({
-        url: `/projects/${projectUuid}/a2a/tasks/${encodeURIComponent(routeName)}/${encodeURIComponent(agentAlias)}/${encodeURIComponent(taskId)}`,
+      query: ({ projectUuid, routeName, agentId, taskId }) => ({
+        url: `/projects/${projectUuid}/a2a/tasks/${encodeURIComponent(routeName)}/${encodeURIComponent(agentId)}/${encodeURIComponent(taskId)}`,
         method: 'get',
       }),
     }),

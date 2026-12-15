@@ -70,14 +70,16 @@ class A2aCatalogService:
     ) -> None:
         self._upstream_client = upstream_client
         self._ttl_seconds = ttl_seconds
-        # (project, alias, upstream card URL) -> (expires at, upstream card)
+        # (project, agent_id, upstream card URL) -> (expires at, upstream card)
         self._cards: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
 
     @staticmethod
     def agent_rpc_url(
-        base_url: str, project_name: str, route_name: str, alias: str
+        base_url: str, project_name: str, route_name: str, agent_id: str
     ) -> str:
-        return f'{base_url.rstrip("/")}/{project_name}/{route_name}/a2a/agents/{alias}'
+        return (
+            f'{base_url.rstrip("/")}/{project_name}/{route_name}/a2a/agents/{agent_id}'
+        )
 
     async def card(
         self, base_url: str, project_name: str, route_name: str, agent: A2aAgent
@@ -87,7 +89,7 @@ class A2aCatalogService:
         Raises ``A2aUpstreamError`` when the upstream card can't be read.
         """
         upstream = await self._upstream_card(project_name, agent)
-        rpc_url = self.agent_rpc_url(base_url, project_name, route_name, agent.alias)
+        rpc_url = self.agent_rpc_url(base_url, project_name, route_name, agent.agent_id)
         return _rewrite_card(upstream, rpc_url)
 
     async def catalog(
@@ -101,12 +103,12 @@ class A2aCatalogService:
         name: str | None,
     ) -> A2aCatalogDTO:
         """List the cards of ``agents`` that match the filters: ``name`` the
-        exact alias, ``tag`` exactly one of a skill's tags, ``skill`` a
+        exact agent id, ``tag`` exactly one of a skill's tags, ``skill`` a
         case-insensitive substring of a skill's id, name or description.
 
         Agents whose card can't be read are listed as unreachable.
         """
-        selected = [a for a in agents if name is None or a.alias == name]
+        selected = [a for a in agents if name is None or a.agent_id == name]
         cards = await asyncio.gather(
             *(self.card(base_url, project_name, route_name, a) for a in selected),
             return_exceptions=True,
@@ -115,16 +117,16 @@ class A2aCatalogService:
         unreachable: list[str] = []
         for agent, card in zip(selected, cards, strict=True):
             if isinstance(card, A2aUpstreamError):
-                unreachable.append(agent.alias)
+                unreachable.append(agent.agent_id)
             elif isinstance(card, BaseException):
                 raise card
             elif _matches(card, tag, skill):
                 rpc_url = self.agent_rpc_url(
-                    base_url, project_name, route_name, agent.alias
+                    base_url, project_name, route_name, agent.agent_id
                 )
                 found.append(
                     A2aCatalogAgentDTO(
-                        name=agent.alias, card_url=rpc_url + CARD_PATH, card=card
+                        name=agent.agent_id, card_url=rpc_url + CARD_PATH, card=card
                     )
                 )
         return A2aCatalogDTO(agents=found, unreachable=unreachable)
@@ -132,7 +134,7 @@ class A2aCatalogService:
     async def _upstream_card(
         self, project_name: str, agent: A2aAgent
     ) -> dict[str, Any]:
-        key = (project_name, agent.alias, agent.url.rstrip('/') + agent.card_path)
+        key = (project_name, agent.agent_id, agent.url.rstrip('/') + agent.card_path)
         cached = self._cards.get(key)
         if cached is not None and cached[0] > time.monotonic():
             return cached[1]

@@ -44,7 +44,7 @@ AT_EPOCH = 1736330400
 
 TASK = A2aTaskDTO(
     route_name='agents',
-    agent_alias='indexer',
+    agent_id='indexer',
     task_id='t1',
     context_id='c1',
     state='TASK_STATE_WORKING',
@@ -60,7 +60,7 @@ REFUSED = A2aRefusedCallDTO(
     timestamp=AT_EPOCH,
     request_uuid=REQUEST_UUID,
     route_name='agents',
-    agent_alias='indexer',
+    agent_id='indexer',
     method='SendMessage',
     hops=5,
     denied='hop_limit',
@@ -144,7 +144,7 @@ async def test_agents_returns_the_catalog_of_the_served_config(app, services):
                 route_name='agents',
                 agents=[
                     A2aAgentDTO(
-                        alias='ghost', url='http://g', reachable=False, card=None
+                        agent_id='ghost', url='http://g', reachable=False, card=None
                     )
                 ],
             )
@@ -158,7 +158,12 @@ async def test_agents_returns_the_catalog_of_the_served_config(app, services):
         {
             'routeName': 'agents',
             'agents': [
-                {'alias': 'ghost', 'url': 'http://g', 'reachable': False, 'card': None}
+                {
+                    'agentId': 'ghost',
+                    'url': 'http://g',
+                    'reachable': False,
+                    'card': None,
+                }
             ],
         }
     ]
@@ -191,7 +196,7 @@ async def test_tasks_are_served_in_a_page(app, services):
     assert body['items'] == [
         {
             'routeName': 'agents',
-            'agentAlias': 'indexer',
+            'agentId': 'indexer',
             'taskId': 't1',
             'contextId': 'c1',
             'state': 'TASK_STATE_WORKING',
@@ -226,7 +231,7 @@ async def test_tasks_forward_every_filter(app, services):
     services.a2a.get_tasks.assert_awaited_once_with(
         project_uuid=PROJECT_UUID,
         route_names=['agents', 'other'],
-        agent_alias='indexer',
+        agent_id='indexer',
         state='TASK_STATE_WORKING',
         params=Params(page=2, size=1),
     )
@@ -255,7 +260,7 @@ async def test_refused_calls_are_served_in_a_page(app, services):
             'timestamp': AT_EPOCH,
             'requestUuid': str(REQUEST_UUID),
             'routeName': 'agents',
-            'agentAlias': 'indexer',
+            'agentId': 'indexer',
             'method': 'SendMessage',
             'hops': 5,
             'denied': 'hop_limit',
@@ -289,7 +294,7 @@ async def test_refused_calls_forward_every_filter(app, services):
     services.a2a.get_refused_calls.assert_awaited_once_with(
         project_uuid=PROJECT_UUID,
         route_names=['agents', 'other'],
-        agent_alias='indexer',
+        agent_id='indexer',
         _from=datetime.fromtimestamp(1736208000, timezone.utc),
         _to=datetime.fromtimestamp(1736380800, timezone.utc),
         params=Params(page=2, size=1),
@@ -337,7 +342,7 @@ async def test_task_detail_is_served(app, services):
     services.a2a.get_task_detail.assert_awaited_once_with(
         project_uuid=PROJECT_UUID,
         route_name='agents',
-        agent_alias='indexer',
+        agent_id='indexer',
         task_id='t1',
     )
 

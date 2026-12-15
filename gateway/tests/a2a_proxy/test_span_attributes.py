@@ -159,7 +159,7 @@ async def test_the_agent_call_records_the_request_in_and_the_answer_out(
     agent = spans[AGENT_SPAN]
     _, agent_in, message = _io(agent, 'input')['args']
     assert message == rpc('SendMessage', PARAMS)
-    assert agent_in['alias'] == 'indexer'
+    assert agent_in['agent_id'] == 'indexer'
     assert _io(agent, 'output')['result']['task']['id'] == _attr(agent, 'a2a_task_id')
 
 

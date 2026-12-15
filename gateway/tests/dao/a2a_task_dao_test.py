@@ -87,7 +87,7 @@ class A2aTaskDAOTest(AsyncDatabaseIntegration):
         )
         assert [t.task_id for t in owned] == ['t1', 't2']
         on_pdf = await self.dao.list_by_owner(
-            self.project_uuid, ROUTE, self.owner.key_uuid, agent_alias='pdf'
+            self.project_uuid, ROUTE, self.owner.key_uuid, agent_id='pdf'
         )
         assert [t.task_id for t in on_pdf] == ['t2']
 
@@ -107,7 +107,7 @@ class A2aTaskDAOTest(AsyncDatabaseIntegration):
         )
 
         async def ids(**kwargs):
-            filters = {'route_names': None, 'agent_alias': None, 'state': None}
+            filters = {'route_names': None, 'agent_id': None, 'state': None}
             page = await self.dao.list_paginated(
                 self.project_uuid, params=Params(page=1, size=50), **filters | kwargs
             )
@@ -116,7 +116,7 @@ class A2aTaskDAOTest(AsyncDatabaseIntegration):
         # Most recently updated first
         assert await ids() == ['t3', 't2', 't1']
         assert await ids(route_names=[ROUTE]) == ['t2', 't1']
-        assert await ids(agent_alias='pdf') == ['t3', 't2']
+        assert await ids(agent_id='pdf') == ['t3', 't2']
         assert await ids(state='DONE') == ['t1']
 
         page = await self.dao.list_paginated(

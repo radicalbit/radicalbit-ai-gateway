@@ -38,11 +38,11 @@ const useGetA2aTaskByIdVertical = (task, options) => {
   const { projectUuid } = useQueryRangeParams();
 
   const routeName = task?.routeName;
-  const agentAlias = task?.agentAlias;
+  const agentId = task?.agentId;
   const taskId = task?.taskId;
 
   return useGetA2aTaskByIdQuery({
-    projectUuid, routeName, agentAlias, taskId,
+    projectUuid, routeName, agentId, taskId,
   }, { skip: !projectUuid || !taskId, ...options });
 };
 

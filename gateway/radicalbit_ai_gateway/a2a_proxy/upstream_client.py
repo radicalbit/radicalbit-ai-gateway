@@ -111,13 +111,14 @@ class A2aUpstreamClient:
                 response.raise_for_status()
                 card = response.json()
         except (httpx.HTTPError, ValueError) as e:
-            logger.warning('Agent card of %s unavailable: %r', agent.alias, e)
+            logger.warning('Agent card of %s unavailable: %r', agent.agent_id, e)
             raise A2aUpstreamError(
-                agent.alias, f"Upstream agent '{agent.alias}' unreachable"
+                agent.agent_id, f"Upstream agent '{agent.agent_id}' unreachable"
             ) from e
         if not isinstance(card, dict):
             raise A2aUpstreamError(
-                agent.alias, f"Upstream agent '{agent.alias}' sent an invalid card"
+                agent.agent_id,
+                f"Upstream agent '{agent.agent_id}' sent an invalid card",
             )
         return card
 
@@ -181,10 +182,10 @@ class A2aUpstreamClient:
 
     @staticmethod
     def _unreachable(agent: A2aAgent, error: httpx.HTTPError) -> A2aUpstreamError:
-        # The alias only: the agent's url can carry credentials.
-        logger.warning('A2A agent %s unreachable: %r', agent.alias, error)
+        # The agent id only: the agent's url can carry credentials.
+        logger.warning('A2A agent %s unreachable: %r', agent.agent_id, error)
         return A2aUpstreamError(
-            agent.alias, f"Upstream agent '{agent.alias}' unreachable"
+            agent.agent_id, f"Upstream agent '{agent.agent_id}' unreachable"
         )
 
     @staticmethod
@@ -204,7 +205,9 @@ class A2aUpstreamClient:
                 await on_payload(json.loads(data))
             except Exception:
                 # A bad event or a store failure must not cut the stream.
-                logger.exception('Failed to record an SSE event from %s', agent.alias)
+                logger.exception(
+                    'Failed to record an SSE event from %s', agent.agent_id
+                )
 
         async def chunks() -> AsyncGenerator[bytes]:
             parser = SseDataParser()
@@ -214,12 +217,12 @@ class A2aUpstreamClient:
                     for data in parser.feed(chunk):
                         await observe(data)
             except httpx.HTTPError as e:
-                logger.warning('A2A agent %s stream broke: %r', agent.alias, e)
+                logger.warning('A2A agent %s stream broke: %r', agent.agent_id, e)
                 record_error(e)
                 error = jsonrpc.error_message(
                     request_id_of(message),
                     JSON_RPC_UPSTREAM_ERROR,
-                    f"Upstream agent '{agent.alias}' stream interrupted",
+                    f"Upstream agent '{agent.agent_id}' stream interrupted",
                 )
                 data = json.dumps(error)
                 await observe(data)
