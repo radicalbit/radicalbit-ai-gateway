@@ -227,7 +227,7 @@ async def test_a_task_the_agent_answers_with_is_stored_under_the_caller():
         pytest.param(
             rpc('GetTask', {'id': 't1'}, rid=6),
             {'X-RB-A2A-Hops': '3'},
-            (6, -32099, 'A2A hop limit exceeded (max_hops=3)'),
+            (6, -32000, 'A2A hop limit exceeded (max_hops=3)'),
             id='hop-limit',
         ),
     ],

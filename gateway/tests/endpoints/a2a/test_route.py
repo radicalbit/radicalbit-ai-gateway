@@ -131,6 +131,27 @@ async def test_a_card_drops_the_agents_signatures(gw: Gateway):
     assert 'signatures' not in card
 
 
+async def test_the_extended_card_is_served_as_the_public_one(gw: Gateway):
+    """A client replaces the public card with the extended one: it must not
+    point past the gateway either.
+    """
+    public = (await gw.client.get(CARD)).json()
+
+    res = await gw.rpc('GetExtendedAgentCard', {}, rid=4)
+
+    assert res.json() == {'jsonrpc': '2.0', 'id': 4, 'result': public}
+
+
+async def test_an_extended_card_error_is_relayed_as_the_agent_sent_it():
+    body = error(4, -32007, 'Extended agent card not configured')
+
+    gateway = agent_answering(lambda _: httpx.Response(200, json=body))
+    async with gateway.client:
+        res = await gateway.rpc('GetExtendedAgentCard', {}, rid=4)
+
+    assert res.json() == body
+
+
 @pytest.mark.parametrize(
     'path',
     [
@@ -533,7 +554,7 @@ async def test_the_hop_limit_is_enforced(gw: Gateway):
 
     res = await gw.rpc('SendMessage', send_params(), hops, rid=9)
 
-    assert res.json() == error(9, -32099, 'A2A hop limit exceeded (max_hops=3)')
+    assert res.json() == error(9, -32000, 'A2A hop limit exceeded (max_hops=3)')
     assert gw.fake.calls == []
 
 
@@ -611,3 +632,22 @@ async def test_an_answer_is_relayed_as_the_agent_sent_it():
     assert res.headers['content-type'].startswith('text/plain')
     assert res.headers['a2a-version'] == '1.0'
     assert 'x-other' not in res.headers
+
+
+async def test_the_query_string_reaches_the_agent():
+    """A2A lets a client name its version in the query string."""
+    urls: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(request.url)
+        return httpx.Response(200, json={'jsonrpc': '2.0', 'id': 1, 'result': {}})
+
+    gateway = agent_answering(handler)
+    async with gateway.client:
+        await gateway.client.post(
+            f'{BASE}/agents/indexer?A2A-Version=1.0',
+            json=rpc('GetTask', {'id': 't1'}),
+            headers=WORKFLOW,
+        )
+
+    assert urls[0].params['A2A-Version'] == '1.0'

@@ -1,45 +1,14 @@
 import asyncio
-import copy
 import time
 from typing import Any
 
+from radicalbit_ai_gateway.a2a_proxy.card import CARD_PATH, agent_rpc_url, rewrite_card
 from radicalbit_ai_gateway.a2a_proxy.errors import A2aUpstreamError
 from radicalbit_ai_gateway.a2a_proxy.upstream_client import A2aUpstreamClient
 from radicalbit_ai_gateway.models.a2a_agent import A2aAgent
 from radicalbit_ai_gateway.models.a2a_proxy_dto import A2aCatalogAgentDTO, A2aCatalogDTO
 
-# Where the gateway serves an agent's card, relative to the agent's URL
-CARD_PATH = '/.well-known/agent-card.json'
 DEFAULT_CARD_TTL_SECONDS = 60
-GATEWAY_SCHEME = 'gateway'
-
-
-def _rewrite_card(card: dict[str, Any], rpc_url: str) -> dict[str, Any]:
-    """Point the card at the gateway and replace its security with the
-    gateway's bearer key.
-
-    Only JSON-RPC interfaces are kept: that is the only binding the gateway
-    proxies.
-    """
-    out = copy.deepcopy(card)
-    out['supportedInterfaces'] = [
-        {**iface, 'url': rpc_url}
-        for iface in out.get('supportedInterfaces', [])
-        if iface.get('protocolBinding', 'JSONRPC') == 'JSONRPC'
-    ]
-    out['securitySchemes'] = {
-        GATEWAY_SCHEME: {
-            'httpAuthSecurityScheme': {
-                'scheme': 'Bearer',
-                'description': 'Radicalbit AI Gateway API key',
-            }
-        }
-    }
-    out['securityRequirements'] = [{'schemes': {GATEWAY_SCHEME: {}}}]
-    out.pop('signatures', None)  # the rewrite invalidates upstream signatures
-    for skill in out.get('skills', []):
-        skill.pop('securityRequirements', None)  # they name upstream schemes
-    return out
 
 
 def _matches(card: dict[str, Any], tag: str | None, skill: str | None) -> bool:
@@ -73,14 +42,6 @@ class A2aCatalogService:
         # (project, agent_id, upstream card URL) -> (expires at, upstream card)
         self._cards: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
 
-    @staticmethod
-    def agent_rpc_url(
-        base_url: str, project_name: str, route_name: str, agent_id: str
-    ) -> str:
-        return (
-            f'{base_url.rstrip("/")}/{project_name}/{route_name}/a2a/agents/{agent_id}'
-        )
-
     async def card(
         self, base_url: str, project_name: str, route_name: str, agent: A2aAgent
     ) -> dict[str, Any]:
@@ -89,8 +50,8 @@ class A2aCatalogService:
         Raises ``A2aUpstreamError`` when the upstream card can't be read.
         """
         upstream = await self._upstream_card(project_name, agent)
-        rpc_url = self.agent_rpc_url(base_url, project_name, route_name, agent.agent_id)
-        return _rewrite_card(upstream, rpc_url)
+        rpc_url = agent_rpc_url(base_url, project_name, route_name, agent.agent_id)
+        return rewrite_card(upstream, rpc_url)
 
     async def catalog(
         self,
@@ -121,7 +82,7 @@ class A2aCatalogService:
             elif isinstance(card, BaseException):
                 raise card
             elif _matches(card, tag, skill):
-                rpc_url = self.agent_rpc_url(
+                rpc_url = agent_rpc_url(
                     base_url, project_name, route_name, agent.agent_id
                 )
                 found.append(

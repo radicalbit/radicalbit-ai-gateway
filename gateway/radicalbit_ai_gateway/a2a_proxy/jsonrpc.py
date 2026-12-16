@@ -20,8 +20,9 @@ from typing import Any
 from radicalbit_ai_gateway.models.a2a_task import A2aTaskUpdate
 from radicalbit_ai_gateway.utils.jsonrpc import RequestId, is_valid_request_id
 
-# Gateway-defined, in the server error range (-32000..-32099).
-HOP_LIMIT_EXCEEDED = -32099
+# Gateway-defined: in JSON-RPC's server error range (-32000..-32099), outside
+# the -32001..-32099 that A2A uses for its own errors.
+HOP_LIMIT_EXCEEDED = -32000
 
 SEND_METHODS = frozenset({'SendMessage', 'SendStreamingMessage'})
 TASK_ID_METHODS = frozenset({'GetTask', 'CancelTask', 'SubscribeToTask'})
@@ -32,6 +33,10 @@ PUSH_CONFIG_METHODS = frozenset(
         'ListTaskPushNotificationConfigs',
         'DeleteTaskPushNotificationConfig',
     }
+)
+# The methods that answer with an agent card: 1.0's and 0.3's.
+EXTENDED_CARD_METHODS = frozenset(
+    {'GetExtendedAgentCard', 'agent/getAuthenticatedExtendedCard'}
 )
 # The methods whose results describe the tasks the call made or named: their
 # tasks are recorded. ListTasks is not one: recording its tasks would make the

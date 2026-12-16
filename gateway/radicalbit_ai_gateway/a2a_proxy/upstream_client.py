@@ -1,4 +1,11 @@
-from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable, Mapping
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterable,
+    Awaitable,
+    Callable,
+    Mapping,
+    Sequence,
+)
 import json
 import logging
 from typing import Any
@@ -136,11 +143,14 @@ class A2aUpstreamClient:
         *,
         content: bytes,
         client_headers: Mapping[str, str],
+        client_query: Sequence[tuple[str, str]],
         hops: int,
         on_payload: OnPayload,
     ) -> A2aUpstreamAnswer | A2aUpstreamStream:
         """Send ``message``, the JSON-RPC request ``content`` holds, to
         ``agent``; return its answer read whole, or the stream relaying it.
+        ``client_query``, the query parameters the client sent, is added to
+        the agent's url: A2A lets a client name its version there.
 
         ``on_payload`` observes each JSON-RPC payload the agent answers: the
         answer, or each SSE event, as it arrives, then the error event that
@@ -153,7 +163,8 @@ class A2aUpstreamClient:
         client = self._http_client_factory()
         request = client.build_request(
             'POST',
-            agent.url,
+            # Merged: httpx's params would replace the agent url's own query.
+            httpx.URL(agent.url).copy_merge_params(list(client_query)),
             content=content,
             headers=build_upstream_headers(agent, client_headers, hops),
             timeout=httpx.Timeout(agent.timeout, connect=CONNECT_TIMEOUT_SECONDS),

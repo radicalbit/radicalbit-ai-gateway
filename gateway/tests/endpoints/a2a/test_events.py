@@ -630,7 +630,7 @@ async def test_a_request_and_its_invocation_share_the_request_uuid(
             'GetTask',
             {'id': 't1'},
             {'headers': {**WORKFLOW, 'X-RB-A2A-Hops': '3'}},
-            str(-32099),
+            str(-32000),
             id='hop-limit',
         ),
         pytest.param(

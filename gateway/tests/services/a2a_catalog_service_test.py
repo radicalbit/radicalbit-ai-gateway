@@ -77,11 +77,6 @@ def service(upstream) -> A2aCatalogService:
     return A2aCatalogService(A2aUpstreamClient(http_client_factory=upstream.client))
 
 
-def test_agent_rpc_url():
-    url = A2aCatalogService.agent_rpc_url(BASE_URL, 'proj', 'agents', 'indexer')
-    assert url == 'http://gw.test/proj/agents/a2a/agents/indexer'
-
-
 async def test_card_is_rewritten_to_point_at_the_gateway(service, upstream):
     card = await service.card(BASE_URL, 'proj', 'agents', INDEXER)
 

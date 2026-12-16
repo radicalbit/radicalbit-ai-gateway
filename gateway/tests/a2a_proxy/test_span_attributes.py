@@ -240,7 +240,7 @@ async def test_a_refused_call_fails_the_request_span(gw: Gateway, span_collector
     assert root.status.status_code is StatusCode.ERROR
     assert (_attr(root, 'a2a_denied'), _attr(root, 'a2a_error_code')) == (
         'hop_limit',
-        '-32099',
+        '-32000',
     )
 
 

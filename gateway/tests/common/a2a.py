@@ -300,6 +300,8 @@ class FakeAgent:
         if method == 'GetTask':
             task = self.tasks.get(params['id'])
             return ok(task) if task else not_found()
+        if method == 'GetExtendedAgentCard':
+            return ok(await self.card(request))
         if method == 'ListTasks':
             tasks = list(self.tasks.values())
             return ok({'tasks': tasks, 'pageSize': 50, 'totalSize': len(tasks)})

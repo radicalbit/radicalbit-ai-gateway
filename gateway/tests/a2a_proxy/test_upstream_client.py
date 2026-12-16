@@ -56,17 +56,21 @@ def _refusing_client() -> A2aUpstreamClient:
 
 
 async def _send(
-    client: A2aUpstreamClient, observed: list[Any] | None = None
+    client: A2aUpstreamClient,
+    observed: list[Any] | None = None,
+    agent: A2aAgent = AGENT,
+    client_query: list[tuple[str, str]] | None = None,
 ) -> A2aUpstreamAnswer | A2aUpstreamStream:
     async def on_payload(payload: Any) -> None:
         if observed is not None:
             observed.append(payload)
 
     return await client.send(
-        AGENT,
+        agent,
         MESSAGE,
         content=CONTENT,
         client_headers=CLIENT_HEADERS,
+        client_query=client_query or [],
         hops=2,
         on_payload=on_payload,
     )
@@ -98,6 +102,17 @@ async def test_a_request_is_sent_to_the_agents_url_as_the_client_sent_it():
         'POST',
         AGENT.url,
         CONTENT,
+    )
+
+
+async def test_the_clients_query_is_added_to_the_agents_url():
+    agent = _answering(json={'jsonrpc': '2.0', 'id': 7, 'result': {}})
+    on_query = A2aAgent(agent_id='indexer', url='http://indexer.test/rpc?tenant=t1')
+
+    await _send(agent.client(), agent=on_query, client_query=[('A2A-Version', '1.0')])
+
+    assert str(agent.requests[0].url) == (
+        'http://indexer.test/rpc?tenant=t1&A2A-Version=1.0'
     )
 
 

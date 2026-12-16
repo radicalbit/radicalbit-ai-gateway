@@ -22,6 +22,7 @@ from uuid import UUID
 from fastapi import Request
 
 from radicalbit_ai_gateway.a2a_proxy import jsonrpc as a2a_jsonrpc
+from radicalbit_ai_gateway.a2a_proxy.card import agent_rpc_url, rewrite_card
 from radicalbit_ai_gateway.a2a_proxy.errors import A2aUpstreamError
 from radicalbit_ai_gateway.a2a_proxy.headers import HOPS_HEADER
 from radicalbit_ai_gateway.a2a_proxy.upstream_client import (
@@ -415,6 +416,7 @@ class A2aService:
                 body,
                 content=raw_body,
                 client_headers=request.headers,
+                client_query=request.query_params.multi_items(),
                 hops=hops,
                 on_payload=record,
             )
@@ -426,9 +428,12 @@ class A2aService:
             return self._relay(request, call, answer)
         self._record_outcome(call)
         self._record_invocation(call)
+        content = answer.content
+        if method in a2a_jsonrpc.EXTENDED_CARD_METHODS:
+            content = self._gateway_card(request, authorized, answer.payload, content)
         return A2aDispatchResult(
             status_code=answer.status_code,
-            content=answer.content,
+            content=content,
             media_type=answer.media_type,
             headers=answer.headers,
         )
@@ -491,6 +496,28 @@ class A2aService:
                 code='a2a_agent_not_found',
             )
         return entry, agent
+
+    @staticmethod
+    def _gateway_card(
+        request: Request,
+        authorized: A2aAuthorizedRequest,
+        payload: Any,
+        content: bytes,
+    ) -> bytes:
+        """Return the agent's extended card answer pointed at the gateway, as
+        its public card is: a client replaces the public card with it. An
+        answer without a card (a JSON-RPC error) is relayed as it is.
+        """
+        if not isinstance(payload, dict) or not isinstance(payload.get('result'), dict):
+            return content
+        rpc_url = agent_rpc_url(
+            str(request.base_url),
+            authorized.project_name,
+            authorized.route_name,
+            authorized.agent.agent_id,
+        )
+        card = rewrite_card(payload['result'], rpc_url)
+        return json.dumps({**payload, 'result': card}).encode()
 
     @staticmethod
     def _refused_call(
