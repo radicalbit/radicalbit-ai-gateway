@@ -101,7 +101,7 @@ async def test_card_is_rewritten_to_point_at_the_gateway(service, upstream):
     # The upstream card is left as it was, for the next rewrite
     upstream_card = CARDS['http://indexer:9101/.well-known/agent-card.json']
     assert 'signatures' in upstream_card
-    # Static headers only reach the upstream
+    # The agent's static headers are sent for its card
     assert upstream.requests[0].headers['X-Agent-Token'] == 's3cret'
 
 

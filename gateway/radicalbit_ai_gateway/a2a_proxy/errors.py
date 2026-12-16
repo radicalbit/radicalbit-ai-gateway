@@ -1,8 +1,6 @@
 from radicalbit_ai_gateway.utils.jsonrpc import INTERNAL_ERROR
 
-# Not MCP's -32000: A2A clients have always read an agent the gateway cannot
-# reach, or whose stream breaks, as InternalError, the code the A2A SDK
-# answers a failure inside an agent with.
+# InternalError: what the A2A SDK answers when an agent fails.
 JSON_RPC_UPSTREAM_ERROR = INTERNAL_ERROR
 
 

@@ -330,8 +330,6 @@ class A2aService:
             params = {}
         set_a2a_attributes(method=method, agent=agent.agent_id)
 
-        # Hop counting is cooperative: it only works if agents propagate the
-        # header on their own calls through the gateway.
         try:
             received = int(request.headers.get(HOPS_HEADER) or 0)
         except ValueError:
@@ -548,7 +546,7 @@ class A2aService:
             project_uuid=str(entry.uuid),
             project_name=project_name,
         )
-        # The agent id as MCP records a server: only if the route has it.
+        # Recorded only if the route has the agent, as MCP records a server.
         agents = entry.config.get_route_a2a_agents(route_name)
         known = any(agent.agent_id == agent_id for agent in agents)
         return A2aCall(identity.event_fields(), agent=agent_id if known else '')

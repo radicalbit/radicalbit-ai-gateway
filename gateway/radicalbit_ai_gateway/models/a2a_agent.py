@@ -4,7 +4,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from radicalbit_ai_gateway.models.credentials import SecretValue
 
-# Hop limit of a route that does not set a2a_max_hops.
 DEFAULT_A2A_MAX_HOPS = 3
 
 

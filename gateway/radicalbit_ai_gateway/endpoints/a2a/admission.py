@@ -18,8 +18,7 @@ from radicalbit_ai_gateway.utils.exceptions import A2aError
 class A2aAdmissionRules(AdmissionRules):
     """The admission rules of one A2A request to ``project_name/route_name``."""
 
-    # Project budgets cap cost, which an A2A call does not spend through the
-    # gateway: reading them on every call would change nothing it is allowed.
+    # Project budgets cap cost, and an A2A call spends none through the gateway.
     project_limits = False
 
     def __init__(self, service: A2aService, project_name: str, route_name: str):

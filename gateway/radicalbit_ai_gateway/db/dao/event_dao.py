@@ -56,8 +56,8 @@ MCP_ENTITY_COLUMNS: dict[str, McpEntityColumn] = {
 }
 
 A2aEntityColumn = Literal['A2A_AGENT', 'GROUP_UUID', 'API_KEY_UUID']
-# A column a chart series can be keyed by. The method is the JSON-RPC method
-# of an invocation inside one agent.
+# A column a chart series can be keyed by: A2A_METHOD splits one agent's
+# calls by JSON-RPC method.
 A2aSeriesColumn = Literal['A2A_AGENT', 'GROUP_UUID', 'API_KEY_UUID', 'A2A_METHOD']
 
 # The event column each A2A chart grouping reads its entity from.

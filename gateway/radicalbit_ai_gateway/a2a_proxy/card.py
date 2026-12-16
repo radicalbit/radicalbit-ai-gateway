@@ -11,7 +11,6 @@ gateway.
 import copy
 from typing import Any
 
-# Where an agent serves its card, relative to its URL
 CARD_PATH = '/.well-known/agent-card.json'
 GATEWAY_SCHEME = 'gateway'
 GATEWAY_SCHEME_DESCRIPTION = 'Radicalbit AI Gateway API key'

@@ -32,7 +32,7 @@ class A2aAuthorizedRequest(BaseModel):
     def event_envelope(self) -> dict[str, str]:
         """Return the fields every event about this request carries.
 
-        Spread into an event payload, as ``McpAuthorizedRequest``'s.
+        Spread into an event payload.
         """
         return {
             'request_uuid': self.request_uuid,

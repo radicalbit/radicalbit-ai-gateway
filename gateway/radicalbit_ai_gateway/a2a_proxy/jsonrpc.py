@@ -5,7 +5,7 @@ The gateway works on raw JSON so it tolerates agents built with any A2A SDK.
 Codes and shapes verified against a2a-sdk 1.4.1:
 
 - TaskNotFoundError is -32001, InvalidRequestError -32600, InternalError
-  -32603. A2A 1.0 has no "Unauthenticated" JSON-RPC code.
+  -32603.
 - SendMessage's result is ``{"task": Task}`` or ``{"message": Message}``;
   GetTask and CancelTask return a bare Task; streaming events are
   ``{"task" | "message" | "statusUpdate" | "artifactUpdate": ...}`` wrapped in a
