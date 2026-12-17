@@ -92,7 +92,7 @@ class DatabaseIntegrationClickhouse(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         cls.container = _clickhouse()
         cls.db_conf = ClickHouseConfig(
-            clickhouse_db_host='localhost',
+            clickhouse_db_host=cls.container.get_container_host_ip(),
             clickhouse_db_http_port=cls.container.get_exposed_port(8123),
             clickhouse_db_user='default',
             clickhouse_db_pwd='default',

@@ -2,17 +2,20 @@ import Lucide from '@Components/lucide';
 import { useGetRequestsWithRange } from '@State/requests/vertical-hooks';
 import {
   Board,
-  Button,
   Skeleton,
   Void,
 } from '@radicalbit/radicalbit-design-system';
-import { Inbox, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { useNavigationType, useSearchParams } from 'react-router-dom';
+import { Inbox } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ListError } from '../errors';
+import useClearSelectionOnFilterChange from '../use-clear-selection-on-filter-change';
+import useResetPageWhenOutOfRange from '../use-reset-page-when-out-of-range';
 import { FILTER_PARAMS, REQUESTS_PAGE_PARAM, SELECTED_REQUEST_PARAM } from './constants';
 import RequestPanel from './panel';
 import PanelSkeleton from './panel-skeleton';
 import RequestsList from './list';
+
+const SELECTION_PARAMS = [SELECTED_REQUEST_PARAM, REQUESTS_PAGE_PARAM];
 
 function Requests() {
   const [searchParams] = useSearchParams();
@@ -26,9 +29,9 @@ function Requests() {
 
   const isPageOutOfRange = items.length === 0 && total > 0;
 
-  useClearSelectionOnFilterChange();
+  useClearSelectionOnFilterChange(FILTER_PARAMS, SELECTION_PARAMS);
 
-  useResetPageWhenOutOfRange(isPageOutOfRange);
+  useResetPageWhenOutOfRange(isPageOutOfRange, SELECTION_PARAMS);
 
   if (isLoading) {
     return (
@@ -45,7 +48,7 @@ function Requests() {
   }
 
   if (isError) {
-    return <IsError isFetching={isFetching} refetch={refetch} />;
+    return <ListError isFetching={isFetching} refetch={refetch} title="Unable to load requests" />;
   }
 
   if (items.length === 0 && !isPageOutOfRange) {
@@ -83,70 +86,6 @@ function IsEmpty() {
       width="100%"
     />
   );
-}
-
-function IsError({ isFetching, refetch }) {
-  return (
-    <Board
-      main={(
-        <Void
-          actions={<Button loading={isFetching} onClick={refetch}>Retry</Button>}
-          description={(
-            <>
-              This might be temporary
-              <br />
-              please retry later
-            </>
-          )}
-          image={<Lucide icon={TriangleAlert} />}
-          title="Unable to load requests"
-        />
-      )}
-      width="100%"
-    />
-  );
-}
-
-function useClearSelectionOnFilterChange() {
-  const navigationType = useNavigationType();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const filtersKey = FILTER_PARAMS.map((name) => searchParams.getAll(name).join(',')).join('|');
-
-  const previousFiltersKey = useRef(filtersKey);
-
-  useEffect(() => {
-    if (previousFiltersKey.current === filtersKey) {
-      return;
-    }
-
-    previousFiltersKey.current = filtersKey;
-
-    if (navigationType !== 'PUSH') {
-      return;
-    }
-
-    setSearchParams((prev) => {
-      prev.delete(SELECTED_REQUEST_PARAM);
-      prev.delete(REQUESTS_PAGE_PARAM);
-      return prev;
-    }, { replace: true });
-  }, [filtersKey, navigationType, setSearchParams]);
-}
-
-function useResetPageWhenOutOfRange(isPageOutOfRange) {
-  const [, setSearchParams] = useSearchParams();
-
-  useEffect(() => {
-    if (!isPageOutOfRange) {
-      return;
-    }
-
-    setSearchParams((prev) => {
-      prev.delete(REQUESTS_PAGE_PARAM);
-      prev.delete(SELECTED_REQUEST_PARAM);
-      return prev;
-    }, { replace: true });
-  }, [isPageOutOfRange, setSearchParams]);
 }
 
 export default Requests;

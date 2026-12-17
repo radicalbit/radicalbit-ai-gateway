@@ -6,6 +6,8 @@ import { useSearchParams } from 'react-router-dom';
 import ProjectFilter from './project-filter';
 import RequestTypeFilter from './request-type-filter';
 import RoutesFilter from './routes-filter';
+import TaskAgentFilter from './task-agent-filter';
+import TaskStateFilter from './task-state-filter';
 
 function Filters() {
   const projectId = useId();
@@ -13,9 +15,12 @@ function Filters() {
   const requestTypeId = useId();
   const routesId = useId();
   const timeRangeId = useId();
+  const taskAgentId = useId();
+  const taskStateId = useId();
 
   const [searchParams] = useSearchParams();
   const isRequestsTab = searchParams.get('tab') === 'requests';
+  const isTasksTab = searchParams.get('tab') === 'tasks';
 
   return (
     <div className="flex flex-row flex-wrap items-end gap-4">
@@ -23,9 +28,11 @@ function Filters() {
         <ProjectFilter id={projectId} />
       </FormField>
 
-      <FormField htmlFor={tagsId} label="Tags">
-        <TagsFilter id={tagsId} />
-      </FormField>
+      {!isTasksTab && (
+        <FormField htmlFor={tagsId} label="Tags">
+          <TagsFilter id={tagsId} />
+        </FormField>
+      )}
 
       {isRequestsTab && (
         <FormField htmlFor={requestTypeId} label="Type">
@@ -37,9 +44,23 @@ function Filters() {
         <RoutesFilter id={routesId} />
       </FormField>
 
-      <FormField htmlFor={timeRangeId} label="Time range">
-        <CustomRange id={timeRangeId} />
-      </FormField>
+      {isTasksTab && (
+        <FormField htmlFor={taskAgentId} label="Agent">
+          <TaskAgentFilter id={taskAgentId} />
+        </FormField>
+      )}
+
+      {isTasksTab && (
+        <FormField htmlFor={taskStateId} label="State">
+          <TaskStateFilter id={taskStateId} />
+        </FormField>
+      )}
+
+      {!isTasksTab && (
+        <FormField htmlFor={timeRangeId} label="Time range">
+          <CustomRange id={timeRangeId} />
+        </FormField>
+      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from tests.common.gateway_harness import build_routes
+from tests.common.request_uuid import StampRequestUuid
 
 from radicalbit_ai_gateway.db.dao.project_budget_limit_dao import ProjectBudgetLimitDAO
 from radicalbit_ai_gateway.endpoints.common.admission import Admission
@@ -93,18 +94,6 @@ def _gateway_config(my_route: dict[str, Any] | None = None) -> GatewayConfig:
     )
 
 
-class _StampRequestUuid:
-    """Pure-ASGI stand-in for RequestEventMiddleware's request_uuid stamping."""
-
-    def __init__(self, app, value: str):
-        self.app = app
-        self.value = value
-
-    async def __call__(self, scope, receive, send):
-        scope.setdefault('state', {})['request_uuid'] = self.value
-        await self.app(scope, receive, send)
-
-
 def _make_client(
     upstream_client=None,
     *,
@@ -152,7 +141,7 @@ def _make_client(
     # (is_mcp_request), so the test app stamps it too. Pass request_uuid=None to
     # exercise its absence.
     if request_uuid is not None:
-        app.add_middleware(_StampRequestUuid, value=request_uuid)
+        app.add_middleware(StampRequestUuid, value=request_uuid)
     return TestClient(app), group_service
 
 

@@ -79,6 +79,7 @@ _ROOT_SPAN_NAMES_BY_REQUEST_TYPE: dict[RequestType, list[str]] = {
     RequestType.TRANSCRIPTIONS: ['audio_transcriptions.workflow'],
     RequestType.DECISION_MODEL: ['decision_model.workflow'],
     RequestType.MCP: ['mcp_request.workflow'],
+    RequestType.A2A: ['a2a_request.workflow'],
 }
 # Empty string for an unknown root span name, like the other string columns.
 _REQUEST_TYPE = F.multiIf(

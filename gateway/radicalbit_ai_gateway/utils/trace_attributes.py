@@ -109,6 +109,45 @@ def set_mcp_attributes(
         _merge_association_properties(properties)
 
 
+def set_a2a_attributes(
+    method: str | None = None,
+    agent: str | None = None,
+    task_id: str | None = None,
+    context_id: str | None = None,
+    state: str | None = None,
+    hops: int | None = None,
+    denied: str | None = None,
+    error_code: int | None = None,
+    upstream_status: int | None = None,
+) -> None:
+    """Record A2A-specific attributes on the current trace.
+
+    ``task_id`` is the task the request named, or the one the agent answered
+    with. ``denied`` names the gateway-side check that refused the request
+    (e.g. ``'hop_limit'``). ``error_code`` is the code of the JSON-RPC error
+    the call was answered with, by the gateway or the agent.
+    ``upstream_status`` is the HTTP status the agent answered with.
+    """
+    properties = {
+        'rb.gateway.a2a_method': method,
+        'rb.gateway.a2a_agent': agent,
+        'rb.gateway.a2a_task_id': task_id,
+        'rb.gateway.a2a_context_id': context_id,
+        'rb.gateway.a2a_state': state,
+        'rb.gateway.a2a_hops': str(hops) if hops is not None else None,
+        'rb.gateway.a2a_denied': denied,
+        'rb.gateway.a2a_error_code': str(error_code)
+        if error_code is not None
+        else None,
+        'rb.gateway.a2a_upstream_status': str(upstream_status)
+        if upstream_status is not None
+        else None,
+    }
+    properties = {k: v for k, v in properties.items() if v is not None}
+    if properties:
+        _merge_association_properties(properties)
+
+
 def ensure_endpoint_category(
     func: Callable[P, Awaitable[T]],
 ) -> Callable[P, Awaitable[T]]:

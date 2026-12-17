@@ -491,6 +491,10 @@ class TracingService:
             )
             for event in span.events
         ]
+        # A span marked failed without an exception event (a refusal, a
+        # JSON-RPC error body) still counts as one error, as in the trace tree.
+        failed = 1 if span.status_code.upper() == 'ERROR' else 0
+        error_count = max(len(error_events), failed)
 
         # Parse tokens
         output_tokens = _safe_parse_int(span.output_tokens)
@@ -531,6 +535,6 @@ class TracingService:
             group_name=resolved_group_name,
             attributes=span.span_attributes or {},
             status_message=span.status_message,
-            error_count=len(error_events),
+            error_count=error_count,
             error_events=error_events,
         )

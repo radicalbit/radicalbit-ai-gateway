@@ -11,9 +11,10 @@ import Dashboard from './dashboard';
 import Filters from './filters';
 import ProjectFilter from './project-filter';
 import Requests from './requests';
+import Tasks from './tasks';
 import './_styles.less';
 
-const PERSISTED_KEYS = ['routes', 'requestType', 'preset', 'from', 'to'];
+const PERSISTED_KEYS = ['routes', 'requestType', 'taskState', 'preset', 'from', 'to'];
 const STORAGE_KEY = 'rbit-gw-tracing';
 
 const TRACING_LIST_TABS = {
@@ -24,6 +25,10 @@ const TRACING_LIST_TABS = {
   requests: {
     key: 'requests',
     label: 'Requests',
+  },
+  tasks: {
+    key: 'tasks',
+    label: 'A2A Tasks',
   },
 };
 
@@ -37,6 +42,10 @@ const items = [
   {
     key: TRACING_LIST_TABS.requests.key,
     label: TRACING_LIST_TABS.requests.label,
+  },
+  {
+    key: TRACING_LIST_TABS.tasks.key,
+    label: TRACING_LIST_TABS.tasks.label,
   },
 ];
 
@@ -64,7 +73,7 @@ function NoProjectSelected() {
     <div className="flex justify-center items-center h-full">
       <Void
         actions={<ProjectFilter id={projectId} />}
-        description="Select a project to view its requests"
+        description="Select a project to view its requests and A2A tasks"
         image={<Lucide icon={FolderOpen} />}
         title="No project selected"
       />
@@ -85,6 +94,20 @@ function ProjectSelected() {
   };
 
   useStickyFiltersSize(containerRef, filtersRef);
+
+  if (activeKey === TRACING_LIST_TABS.tasks.key) {
+    return (
+      <div className="flex flex-col" ref={containerRef}>
+        <div className="c-observability__filters flex flex-col gap-5" ref={filtersRef}>
+          <Tabs activeKey={activeKey} items={items} onChange={handleOnChange} />
+
+          <Filters />
+        </div>
+
+        <Tasks />
+      </div>
+    );
+  }
 
   if (activeKey === TRACING_LIST_TABS.requests.key) {
     return (

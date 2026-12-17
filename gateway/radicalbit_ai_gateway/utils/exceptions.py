@@ -190,6 +190,28 @@ class McpTransportError(AppError):
         )
 
 
+class A2aError(AppError):
+    """HTTP-level refusal on the A2A endpoints: unknown route or agent, key not
+    bound to the route, agent unreachable for its card. The JSON-RPC endpoint
+    answers these as JSON-RPC errors over HTTP 200 instead.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int,
+        *,
+        code: str | None = None,
+        log_message: str | None = None,
+    ):
+        super().__init__(
+            client_message=message,
+            status_code=status_code,
+            code=code,
+            log_message=log_message,
+        )
+
+
 class GuardrailError(AppError):
     def __init__(
         self,
@@ -1005,6 +1027,11 @@ def auth_registry_exception_handler(request: Request, err: AuthRegistryError):
 def mcp_transport_exception_handler(request: Request, err: McpTransportError):
     set_request_error_info(request, err)
     return _log_and_json_response(err, 'mcp_error')
+
+
+def a2a_exception_handler(request: Request, err: A2aError):
+    set_request_error_info(request, err)
+    return _log_and_json_response(err, 'a2a_error')
 
 
 class AlertRuleNotFoundError(AppError):

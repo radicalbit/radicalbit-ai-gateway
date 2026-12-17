@@ -2,6 +2,8 @@ const GATEWAY_OWNER = 'gateway';
 const pageSize = 20;
 const requestsPageSize = 50;
 const mcpKeysPageSize = 20;
+const a2aKeysPageSize = 20;
+const a2aTasksPageSize = 50;
 const startPage = 1;
 const DEFAULT_POLLING_INTERVAL = 2000;
 
@@ -167,6 +169,7 @@ const RequestTypeEnum = {
   TRANSCRIPTIONS: 'transcriptions',
   DECISION_MODEL: 'decision_model',
   MCP: 'mcp',
+  A2A: 'a2a',
 };
 
 const REQUEST_TYPE_LABELS = {
@@ -175,9 +178,34 @@ const REQUEST_TYPE_LABELS = {
   [RequestTypeEnum.TRANSCRIPTIONS]: 'Transcription',
   [RequestTypeEnum.DECISION_MODEL]: 'Decision model',
   [RequestTypeEnum.MCP]: 'MCP',
+  [RequestTypeEnum.A2A]: 'A2A',
+};
+
+const A2aTaskStateEnum = {
+  SUBMITTED: 'TASK_STATE_SUBMITTED',
+  WORKING: 'TASK_STATE_WORKING',
+  INPUT_REQUIRED: 'TASK_STATE_INPUT_REQUIRED',
+  AUTH_REQUIRED: 'TASK_STATE_AUTH_REQUIRED',
+  COMPLETED: 'TASK_STATE_COMPLETED',
+  FAILED: 'TASK_STATE_FAILED',
+  REJECTED: 'TASK_STATE_REJECTED',
+  CANCELED: 'TASK_STATE_CANCELED',
+};
+
+const A2A_TASK_STATE_LABELS = {
+  [A2aTaskStateEnum.SUBMITTED]: 'Submitted',
+  [A2aTaskStateEnum.WORKING]: 'Working',
+  [A2aTaskStateEnum.INPUT_REQUIRED]: 'Input required',
+  [A2aTaskStateEnum.AUTH_REQUIRED]: 'Auth required',
+  [A2aTaskStateEnum.COMPLETED]: 'Completed',
+  [A2aTaskStateEnum.FAILED]: 'Failed',
+  [A2aTaskStateEnum.REJECTED]: 'Rejected',
+  [A2aTaskStateEnum.CANCELED]: 'Canceled',
 };
 
 export {
+  A2aTaskStateEnum,
+  A2A_TASK_STATE_LABELS,
   AlertScopeEnum,
   ALERT_SCOPE_LABELS,
   AlertTimeAggregationEnum,
@@ -211,6 +239,8 @@ export {
   SecretStatusEnum,
   SortOrderEnum,
   startPage,
+  a2aKeysPageSize,
+  a2aTasksPageSize,
   mcpKeysPageSize,
   requestsPageSize,
 };

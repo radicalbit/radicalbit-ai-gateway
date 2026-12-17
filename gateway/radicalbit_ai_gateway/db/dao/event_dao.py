@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -8,6 +8,7 @@ from sqlalchemy import Float, Row, String, and_, desc, func as F, literal, selec
 from sqlalchemy.sql import ColumnElement
 
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
+from radicalbit_ai_gateway.db.dao.request_event_dao import page_window
 from radicalbit_ai_gateway.db.dao.tags_filter import add_tags_filter
 from radicalbit_ai_gateway.db.dao.time_window import add_time_window
 from radicalbit_ai_gateway.db.models.event import (
@@ -53,6 +54,22 @@ MCP_ENTITY_COLUMNS: dict[str, McpEntityColumn] = {
     'groups': 'GROUP_UUID',
     'keys': 'API_KEY_UUID',
 }
+
+A2aEntityColumn = Literal['A2A_AGENT', 'GROUP_UUID', 'API_KEY_UUID']
+# A column a chart series can be keyed by: A2A_METHOD splits one agent's
+# calls by JSON-RPC method.
+A2aSeriesColumn = Literal['A2A_AGENT', 'GROUP_UUID', 'API_KEY_UUID', 'A2A_METHOD']
+
+# The event column each A2A chart grouping reads its entity from.
+A2A_ENTITY_COLUMNS: dict[str, A2aEntityColumn] = {
+    'agents': 'A2A_AGENT',
+    'groups': 'GROUP_UUID',
+    'keys': 'API_KEY_UUID',
+}
+
+# The refused calls list reads its page from hourly buckets, as the Requests
+# list does. toStartOfHour in the query must match it.
+_A2A_PAGE_BUCKET = timedelta(hours=1)
 
 
 # The ATTRIBUTES a limit event records to name the limit that fired.
@@ -285,6 +302,23 @@ class EventDAO:
         can never narrow one of them and not the other.
         """
         conditions = [self.T.c['EVENT_TYPE'] == 'MCP_INVOCATION']
+        self._add_project_filter(conditions, project_uuid)
+        self._add_tags_filter(conditions, tags=tags)
+        if route_names is not None:
+            conditions.append(self.T.c['ROUTE_NAME'].in_(route_names))
+        add_time_window(conditions, self.T.c, _from, _to)
+        return conditions
+
+    def _a2a_invocation_conditions(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        _from: datetime | None,
+        _to: datetime | None,
+        tags: list[str] | None,
+    ) -> list[ColumnElement[Any]]:
+        """Build the predicate both A2A usage reads share, as the MCP one."""
+        conditions = [self.T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value]
         self._add_project_filter(conditions, project_uuid)
         self._add_tags_filter(conditions, tags=tags)
         if route_names is not None:
@@ -985,6 +1019,7 @@ class EventDAO:
 
         T = self.T
         processed_tokens = T.c['EVENT_TYPE'].in_(PROCESSED_TOKEN_EVENT_TYPES)
+        a2a = T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value
         conditions = [
             T.c['REQUEST_UUID'].in_(request_uuids),
             T.c['DATE'] >= date_from,
@@ -1020,6 +1055,10 @@ class EventDAO:
                 self._attribute('category'),
                 self._attribute('threshold_percentage'),
             ).label('limits'),
+            # An A2A request has one A2A_INVOCATION event: the call it made.
+            F.anyIf(T.c['A2A_AGENT'], a2a).label('a2a_agent'),
+            F.anyIf(T.c['A2A_METHOD'], a2a).label('a2a_method'),
+            F.anyIf(T.c['A2A_DENIED'], a2a).label('a2a_denied'),
         ]
         stmt = (
             select(T.c['REQUEST_UUID'], *columns)
@@ -1732,6 +1771,426 @@ class EventDAO:
             timezone_offset_seconds=timezone_offset_seconds,
         )
 
+    async def get_a2a_key_usage_paginated(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        _from: datetime | None,
+        _to: datetime | None,
+        params: Params,
+        tags: list[str] | None = None,
+    ) -> Page[Row[*tuple[Any, ...]]]:
+        """Rank the keys that made A2A invocations in a project, refusals
+        included: ``denied`` counts those.
+        """
+        T = self.T
+        conditions = self._a2a_invocation_conditions(
+            project_uuid=project_uuid,
+            route_names=route_names,
+            _from=_from,
+            _to=_to,
+            tags=tags,
+        )
+
+        group_by_columns = [
+            T.c['API_KEY_UUID'],
+            T.c['API_KEY_NAME'],
+            T.c['GROUP_UUID'],
+            T.c['GROUP_NAME'],
+        ]
+        stmt = (
+            select(
+                T.c['API_KEY_UUID'].label('key_uuid'),
+                T.c['API_KEY_NAME'].label('key_name'),
+                T.c['GROUP_UUID'].label('group_uuid'),
+                T.c['GROUP_NAME'].label('group_name'),
+                F.count().label('counter'),
+                F.countIf(T.c['A2A_DENIED'] != '').label('denied'),
+                F.max(T.c['TIMESTAMP']).label('last_call'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            .group_by(*group_by_columns)
+            # A total order, so a key never shows up on two pages.
+            .order_by(
+                desc('counter'),
+                desc('last_call'),
+                F.toString(T.c['API_KEY_UUID']),
+            )
+        )
+
+        async with self.db.begin_session() as session:
+            return await apaginate(session, stmt, params, unique=False)
+
+    def _a2a_entity_column(self, entity_column: A2aSeriesColumn) -> ColumnElement[Any]:
+        """Read an entity column as text, as ``_mcp_entity_column`` does."""
+        column = self.T.c[entity_column]
+        if entity_column in ('A2A_AGENT', 'A2A_METHOD'):
+            return column
+        return F.cast(column, String)
+
+    async def _bucket_a2a_invocations(
+        self,
+        series_expr: ColumnElement[Any],
+        conditions: list[ColumnElement[Any]],
+        granularity: Literal['hours', 'days', 'weeks', 'months'],
+        timezone_offset_seconds: int,
+    ) -> list[InvocationChartDataPoint]:
+        """Count A2A invocations per bucket and series value."""
+        FIELD_NAMES = ['bucket', 'group_by_value', 'value']
+
+        bucket_expr = with_timezone_offset(
+            get_bucket_function(granularity),
+            timezone_offset_seconds,
+            self.T.c['TIMESTAMP'],
+        )
+
+        stmt = (
+            select(
+                bucket_expr.label('bucket'),
+                series_expr.label('group_by_value'),
+                F.count().label('value'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            .group_by('bucket', series_expr)
+            .order_by('bucket', 'group_by_value')
+        )
+
+        async with self.db.begin_session() as session:
+            res = (await session.execute(stmt)).all()
+            return [
+                InvocationChartDataPoint.model_validate(
+                    dict(zip(FIELD_NAMES, row_tuple))
+                )
+                for row_tuple in res
+            ]
+
+    async def get_a2a_agent_chart_data(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        _from: datetime | None,
+        _to: datetime | None,
+        granularity: Literal['hours', 'days', 'weeks', 'months'],
+        group_by: Literal['agents', 'groups', 'keys'],
+        timezone_offset_seconds: int = 0,
+        tags: list[str] | None = None,
+    ) -> list[InvocationChartDataPoint]:
+        """Bucket A2A invocations over time, one row per bucket and entity.
+
+        Refusals count: this agrees with the ranked key usage.
+        """
+        conditions = self._a2a_invocation_conditions(
+            project_uuid=project_uuid,
+            route_names=route_names,
+            _from=_from,
+            _to=_to,
+            tags=tags,
+        )
+        return await self._bucket_a2a_invocations(
+            series_expr=self._a2a_entity_column(A2A_ENTITY_COLUMNS[group_by]),
+            conditions=conditions,
+            granularity=granularity,
+            timezone_offset_seconds=timezone_offset_seconds,
+        )
+
+    async def get_a2a_agent_chart_data_by_entity(
+        self,
+        project_uuid: UUID,
+        entity_column: A2aEntityColumn,
+        entity_value: str,
+        route_names: list[str] | None,
+        _from: datetime | None,
+        _to: datetime | None,
+        granularity: Literal['hours', 'days', 'weeks', 'months'],
+        timezone_offset_seconds: int = 0,
+        tags: list[str] | None = None,
+        series_column: A2aSeriesColumn | None = None,
+    ) -> list[InvocationChartDataPoint]:
+        """Bucket one entity's A2A invocations over time, one row per bucket.
+
+        ``series_column`` is the column each row is keyed by, the entity
+        column if unset. The agent drill-down passes ``A2A_METHOD`` to get one
+        series per JSON-RPC method.
+        """
+        entity_expr = self._a2a_entity_column(entity_column)
+        conditions = self._a2a_invocation_conditions(
+            project_uuid=project_uuid,
+            route_names=route_names,
+            _from=_from,
+            _to=_to,
+            tags=tags,
+        )
+        conditions.append(entity_expr == entity_value)
+        return await self._bucket_a2a_invocations(
+            series_expr=self._a2a_entity_column(series_column or entity_column),
+            conditions=conditions,
+            granularity=granularity,
+            timezone_offset_seconds=timezone_offset_seconds,
+        )
+
+    def _a2a_task_conditions(
+        self,
+        event_type: EventType,
+        project_uuid: UUID,
+        route_name: str,
+        agent_id: str,
+        task_id: str,
+        since: datetime,
+    ) -> list[ColumnElement[Any]]:
+        """Select a task's events of ``event_type`` from ``since`` on."""
+        T = self.T
+        conditions = [
+            T.c['EVENT_TYPE'] == event_type.value,
+            T.c['ROUTE_NAME'] == route_name,
+            T.c['A2A_AGENT'] == agent_id,
+            T.c['A2A_TASK_ID'] == task_id,
+        ]
+        self._add_project_filter(conditions, project_uuid)
+        add_time_window(conditions, T.c, since, None)
+        return conditions
+
+    async def get_a2a_task_events(
+        self,
+        project_uuid: UUID,
+        route_name: str,
+        agent_id: str,
+        task_id: str,
+        since: datetime,
+    ) -> list[Row[*tuple[Any, ...]]]:
+        """List the A2A invocations that named a task, refusals included,
+        oldest first.
+        """
+        T = self.T
+        conditions = self._a2a_task_conditions(
+            event_type=EventType.A2A_INVOCATION,
+            project_uuid=project_uuid,
+            route_name=route_name,
+            agent_id=agent_id,
+            task_id=task_id,
+            since=since,
+        )
+        stmt = (
+            select(
+                T.c['TIMESTAMP'].label('timestamp'),
+                T.c['REQUEST_UUID'].label('request_uuid'),
+                T.c['A2A_METHOD'].label('method'),
+                T.c['API_KEY_UUID'].label('key_uuid'),
+                T.c['API_KEY_NAME'].label('key_name'),
+                T.c['GROUP_NAME'].label('group_name'),
+                T.c['A2A_STATE'].label('state'),
+                T.c['A2A_HOPS'].label('hops'),
+                T.c['A2A_DENIED'].label('denied'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            .order_by(T.c['TIMESTAMP'])
+        )
+        async with self.db.begin_session() as session:
+            return list((await session.execute(stmt)).all())
+
+    async def get_a2a_task_statuses(
+        self,
+        project_uuid: UUID,
+        route_name: str,
+        agent_id: str,
+        task_id: str,
+        since: datetime,
+    ) -> list[Row[*tuple[Any, ...]]]:
+        """List the state changes the gateway observed for a task, oldest
+        first: when the task entered each state, and the call (request and
+        JSON-RPC method) during which the gateway saw it.
+        """
+        T = self.T
+        conditions = self._a2a_task_conditions(
+            event_type=EventType.A2A_TASK_STATUS_CHANGE,
+            project_uuid=project_uuid,
+            route_name=route_name,
+            agent_id=agent_id,
+            task_id=task_id,
+            since=since,
+        )
+        stmt = (
+            select(
+                T.c['TIMESTAMP'].label('timestamp'),
+                T.c['A2A_STATE'].label('state'),
+                T.c['REQUEST_UUID'].label('request_uuid'),
+                T.c['A2A_METHOD'].label('method'),
+            )
+            .select_from(Event)
+            .where(*conditions)
+            .order_by(T.c['TIMESTAMP'])
+        )
+        async with self.db.begin_session() as session:
+            return list((await session.execute(stmt)).all())
+
+    async def get_a2a_refused_calls_paginated(
+        self,
+        project_uuid: UUID,
+        route_names: list[str] | None,
+        agent_id: str | None,
+        _from: datetime | None,
+        _to: datetime | None,
+        params: Params,
+        tags: list[str] | None = None,
+    ) -> Page[Row[*tuple[Any, ...]]]:
+        """One page of the A2A invocations the gateway refused that named no
+        task, newest first.
+
+        Such a call would have started a task (a SendMessage without a task
+        id, say), so no task's timeline shows it. Paged as the Requests list
+        is: counted per hour, then read from the hours that hold the page.
+        """
+        T = self.T
+        conditions = [
+            T.c['EVENT_TYPE'] == EventType.A2A_INVOCATION.value,
+            T.c['A2A_DENIED'] != '',
+            T.c['A2A_TASK_ID'] == '',
+        ]
+        self._add_project_filter(conditions, project_uuid)
+        self._add_tags_filter(conditions, tags=tags)
+        if route_names is not None:
+            conditions.append(T.c['ROUTE_NAME'].in_(route_names))
+        if agent_id is not None:
+            conditions.append(T.c['A2A_AGENT'] == agent_id)
+        add_time_window(conditions, T.c, _from, _to)
+
+        hour = F.toUnixTimestamp(F.toStartOfHour(T.c['TIMESTAMP']))
+        hours_stmt = (
+            select(hour.label('hour'), F.count().label('calls'))
+            .select_from(Event)
+            .where(*conditions)
+            .group_by('hour')
+            .order_by(desc('hour'))
+        )
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(hours_stmt)).all()
+        hours = [tuple(row) for row in rows]
+        total = sum(calls for _, calls in hours)
+        window = page_window(hours, (params.page - 1) * params.size, params.size)
+        if window is None:
+            return Page.create([], params, total=total)
+
+        page_conditions = list(conditions)
+        add_time_window(
+            page_conditions,
+            T.c,
+            datetime.fromtimestamp(window.oldest, UTC),
+            datetime.fromtimestamp(window.newest, UTC) + _A2A_PAGE_BUCKET,
+            to_inclusive=False,
+        )
+        stmt = (
+            select(
+                T.c['TIMESTAMP'].label('timestamp'),
+                T.c['REQUEST_UUID'].label('request_uuid'),
+                T.c['ROUTE_NAME'].label('route_name'),
+                T.c['A2A_AGENT'].label('agent_id'),
+                T.c['A2A_METHOD'].label('method'),
+                T.c['A2A_HOPS'].label('hops'),
+                T.c['A2A_DENIED'].label('denied'),
+                T.c['API_KEY_UUID'].label('key_uuid'),
+                T.c['API_KEY_NAME'].label('key_name'),
+                T.c['GROUP_UUID'].label('group_uuid'),
+                T.c['GROUP_NAME'].label('group_name'),
+            )
+            .select_from(Event)
+            .where(*page_conditions)
+            # REQUEST_UUID breaks ties so pages never overlap.
+            .order_by(T.c['TIMESTAMP'].desc(), T.c['REQUEST_UUID'].desc())
+            .limit(params.size)
+            .offset(window.offset)
+        )
+        async with self.db.begin_session() as session:
+            rows = (await session.execute(stmt)).all()
+        return Page.create(rows, params, total=total)
+
+    def _a2a_task_llm_conditions(
+        self, project_uuid: UUID, task_id: str, since: datetime
+    ) -> list[ColumnElement[Any]]:
+        """Select the events of the LLM requests tagged with a task."""
+        conditions = [F.has(self.T.c['TAGS'], f'a2a_task_id={task_id}')]
+        self._add_project_filter(conditions, project_uuid)
+        add_time_window(conditions, self.T.c, since, None)
+        return conditions
+
+    async def get_a2a_task_llm_usage(
+        self, project_uuid: UUID, task_id: str, since: datetime
+    ) -> Row[*tuple[Any, ...]]:
+        """Aggregate the LLM requests tagged ``a2a_task_id=<task_id>``.
+
+        The gateway copies a request's ``X-RB-Tags`` onto every event it
+        emits, so the tag sits on the model invocations and token events of
+        those requests. Calls are distinct requests with a model invocation;
+        tokens and cost are summed over the processed-token events, as the
+        request detail does.
+        """
+        T = self.T
+        event_type = T.c['EVENT_TYPE']
+        input_tokens = event_type == EventType.INPUT_TOKEN_PROCESSED.value
+        output_tokens = event_type == EventType.OUTPUT_TOKEN_PROCESSED.value
+        stmt = (
+            select(
+                F.uniqExactIf(
+                    T.c['REQUEST_UUID'],
+                    event_type == EventType.MODEL_INVOCATION.value,
+                ).label('calls'),
+                F.sumIf(T.c['VALUE'], input_tokens).label('input_tokens'),
+                F.sumIf(T.c['VALUE'], output_tokens).label('output_tokens'),
+                F.sumIf(T.c['COST'], input_tokens | output_tokens).label('cost'),
+            )
+            .select_from(Event)
+            .where(
+                *self._a2a_task_llm_conditions(
+                    project_uuid=project_uuid, task_id=task_id, since=since
+                )
+            )
+        )
+        async with self.db.begin_session() as session:
+            return (await session.execute(stmt)).one()
+
+    async def get_a2a_task_llm_calls(
+        self, project_uuid: UUID, task_id: str, since: datetime, limit: int
+    ) -> list[Row[*tuple[Any, ...]]]:
+        """List the first ``limit`` LLM requests tagged ``a2a_task_id=<task_id>``,
+        oldest first: when each started, its model, tokens and cost.
+
+        A call is a request with a model invocation, its tokens and cost
+        summed as ``get_a2a_task_llm_usage`` does. The model is the one of the
+        request's last invocation outside a judge: the one that answered,
+        after any fallback.
+        """
+        T = self.T
+        event_type = T.c['EVENT_TYPE']
+        invocation = event_type == EventType.MODEL_INVOCATION.value
+        input_tokens = event_type == EventType.INPUT_TOKEN_PROCESSED.value
+        output_tokens = event_type == EventType.OUTPUT_TOKEN_PROCESSED.value
+        stmt = (
+            select(
+                F.min(T.c['TIMESTAMP']).label('timestamp'),
+                T.c['REQUEST_UUID'].label('request_uuid'),
+                F.argMaxIf(
+                    T.c['MODEL_ID'], T.c['TIMESTAMP'], invocation & ~T.c['IS_JUDGE']
+                ).label('model'),
+                F.sumIf(T.c['VALUE'], input_tokens).label('input_tokens'),
+                F.sumIf(T.c['VALUE'], output_tokens).label('output_tokens'),
+                F.sumIf(T.c['COST'], input_tokens | output_tokens).label('cost'),
+            )
+            .select_from(Event)
+            .where(
+                *self._a2a_task_llm_conditions(
+                    project_uuid=project_uuid, task_id=task_id, since=since
+                )
+            )
+            .group_by(T.c['REQUEST_UUID'])
+            .having(F.countIf(invocation) > 0)
+            # A total order, so the same calls are listed every time
+            .order_by('timestamp', T.c['REQUEST_UUID'])
+            .limit(limit)
+        )
+        async with self.db.begin_session() as session:
+            return list((await session.execute(stmt)).all())
+
     async def get_request_events(
         self,
         project_uuid: UUID,
@@ -1768,6 +2227,13 @@ class EventDAO:
             'MCP_METHOD',
             'MCP_ALIAS',
             'MCP_TARGET',
+            'A2A_METHOD',
+            'A2A_AGENT',
+            'A2A_TASK_ID',
+            'A2A_CONTEXT_ID',
+            'A2A_STATE',
+            'A2A_HOPS',
+            'A2A_DENIED',
             'ATTRIBUTES',
         ]
         conditions = [

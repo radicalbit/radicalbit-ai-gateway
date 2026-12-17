@@ -131,7 +131,7 @@ _TRANSCRIBE_MODELS = [
         pytest.param(
             {'chat_models': _CHAT_C1, 'routes': {'r': {}}},
             'must reference at least one of chat_models, embedding_models, '
-            'transcription_models, or decision_models',
+            'transcription_models, decision_models, or a2a_agents',
             id='route-without-any-model-category',
         ),
         pytest.param(

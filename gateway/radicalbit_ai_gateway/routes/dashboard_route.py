@@ -35,6 +35,7 @@ from radicalbit_ai_gateway.models.prompt_dto import (
     RoutePromptsOut,
 )
 from radicalbit_ai_gateway.prompt_manager import PromptManager
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.event_service import EventService
 from radicalbit_ai_gateway.services.mcp_usage_service import McpUsageService
 from radicalbit_ai_gateway.services.project_service import ProjectService
@@ -118,6 +119,7 @@ class DashboardRoute:
         request_event_service: RequestEventService,
         project_service: ProjectService,
         mcp_usage_service: McpUsageService,
+        a2a_usage_service: A2aUsageService,
     ) -> APIRouter:
         router = APIRouter(tags=['dashboard_api'])
 
@@ -1069,6 +1071,166 @@ class DashboardRoute:
             __: None = Depends(validate_project_exists),
         ) -> AsyncIterator[dict[str, Any]]:
             async for tick in mcp_entity_ticks(
+                project_uuid=project_uuid,
+                group_by='keys',
+                entity_value=str(key_uuid),
+                routes=routes,
+                _gte=_gte,
+                _from=_from,
+                _to=_to,
+                tags=tags,
+            ):
+                yield tick
+
+        @router.get(
+            '/projects/{project_uuid}/routes/a2a/agents/stream',
+            status_code=200,
+            response_class=EventSourceResponse,
+        )
+        async def stream_a2a_agents_chart(
+            project_uuid: UUID,
+            routes: Annotated[list[str] | None, Query()] = None,
+            _gte: Annotated[
+                int | None,
+                Query(
+                    description='Seconds to look back from now (mutually exclusive with _from/_to)'
+                ),
+            ] = None,
+            _from: Annotated[int | None, Query()] = None,
+            _to: Annotated[int | None, Query()] = None,
+            group_by: Literal['agents', 'groups', 'keys'] = Query('agents'),
+            tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
+            _: None = Depends(validate_sse_params),
+            __: None = Depends(validate_project_exists),
+        ) -> AsyncIterator[dict[str, Any]]:
+            while True:
+                # Recomputed every tick, so a rolling look-back really rolls.
+                from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
+                result = await a2a_usage_service.get_a2a_agent_chart_data(
+                    project_uuid=project_uuid,
+                    route_names=routes,
+                    _from=from_datetime,
+                    _to=to_datetime,
+                    group_by=group_by,
+                    tags=tags,
+                )
+                yield result.model_dump(by_alias=True)
+                await asyncio.sleep(10)
+
+        async def a2a_entity_ticks(
+            project_uuid: UUID,
+            group_by: Literal['agents', 'groups', 'keys'],
+            entity_value: str,
+            routes: list[str] | None,
+            _gte: int | None,
+            _from: int | None,
+            _to: int | None,
+            tags: list[str] | None,
+        ) -> AsyncIterator[dict[str, Any]]:
+            """One entity's A2A chart, refreshed every tick."""
+            while True:
+                # Recomputed every tick, so a rolling look-back really rolls.
+                from_datetime, to_datetime = compute_sse_time_range(_gte, _from, _to)
+                result = await a2a_usage_service.get_a2a_agent_chart_data_by_entity(
+                    project_uuid=project_uuid,
+                    group_by=group_by,
+                    entity_value=entity_value,
+                    route_names=routes,
+                    _from=from_datetime,
+                    _to=to_datetime,
+                    tags=tags,
+                )
+                yield result.model_dump(by_alias=True)
+                await asyncio.sleep(10)
+
+        @router.get(
+            '/projects/{project_uuid}/routes/a2a/agents/agent/{agent_id}/stream',
+            status_code=200,
+            response_class=EventSourceResponse,
+        )
+        async def stream_a2a_agents_chart_by_agent(
+            project_uuid: UUID,
+            agent_id: str,
+            routes: Annotated[list[str] | None, Query()] = None,
+            _gte: Annotated[
+                int | None,
+                Query(
+                    description='Seconds to look back from now (mutually exclusive with _from/_to)'
+                ),
+            ] = None,
+            _from: Annotated[int | None, Query()] = None,
+            _to: Annotated[int | None, Query()] = None,
+            tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
+            _: None = Depends(validate_sse_params),
+            __: None = Depends(validate_project_exists),
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in a2a_entity_ticks(
+                project_uuid=project_uuid,
+                group_by='agents',
+                entity_value=agent_id,
+                routes=routes,
+                _gte=_gte,
+                _from=_from,
+                _to=_to,
+                tags=tags,
+            ):
+                yield tick
+
+        @router.get(
+            '/projects/{project_uuid}/routes/a2a/agents/group/{group_uuid}/stream',
+            status_code=200,
+            response_class=EventSourceResponse,
+        )
+        async def stream_a2a_agents_chart_by_group(
+            project_uuid: UUID,
+            group_uuid: UUID,
+            routes: Annotated[list[str] | None, Query()] = None,
+            _gte: Annotated[
+                int | None,
+                Query(
+                    description='Seconds to look back from now (mutually exclusive with _from/_to)'
+                ),
+            ] = None,
+            _from: Annotated[int | None, Query()] = None,
+            _to: Annotated[int | None, Query()] = None,
+            tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
+            _: None = Depends(validate_sse_params),
+            __: None = Depends(validate_project_exists),
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in a2a_entity_ticks(
+                project_uuid=project_uuid,
+                group_by='groups',
+                entity_value=str(group_uuid),
+                routes=routes,
+                _gte=_gte,
+                _from=_from,
+                _to=_to,
+                tags=tags,
+            ):
+                yield tick
+
+        @router.get(
+            '/projects/{project_uuid}/routes/a2a/agents/key/{key_uuid}/stream',
+            status_code=200,
+            response_class=EventSourceResponse,
+        )
+        async def stream_a2a_agents_chart_by_key(
+            project_uuid: UUID,
+            key_uuid: UUID,
+            routes: Annotated[list[str] | None, Query()] = None,
+            _gte: Annotated[
+                int | None,
+                Query(
+                    description='Seconds to look back from now (mutually exclusive with _from/_to)'
+                ),
+            ] = None,
+            _from: Annotated[int | None, Query()] = None,
+            _to: Annotated[int | None, Query()] = None,
+            tags: Annotated[list[str] | None, Depends(parse_tags_query)] = None,
+            _: None = Depends(validate_sse_params),
+            __: None = Depends(validate_project_exists),
+        ) -> AsyncIterator[dict[str, Any]]:
+            async for tick in a2a_entity_ticks(
                 project_uuid=project_uuid,
                 group_by='keys',
                 entity_value=str(key_uuid),

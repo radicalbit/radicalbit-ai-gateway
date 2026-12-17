@@ -5,6 +5,7 @@ queries that start together run together instead of one after another.
 """
 
 import asyncio
+import gc
 import time
 
 from sqlalchemy import text
@@ -23,9 +24,16 @@ class TestClickHouseConnectionPoolIntegration(DatabaseIntegrationClickhouse):
             async with self.db.begin_session() as session:
                 return (await session.execute(text(f'SELECT sleep({SLEEP})'))).scalar()
 
-        started = time.monotonic()
-        results = await asyncio.gather(*(query() for _ in range(AT_ONCE)))
-        elapsed = time.monotonic() - started
+        # Keep the garbage collector out of the timing: late in a full test run
+        # one collection over every live object can eat the whole margin.
+        gc.collect()
+        gc.freeze()
+        try:
+            started = time.monotonic()
+            results = await asyncio.gather(*(query() for _ in range(AT_ONCE)))
+            elapsed = time.monotonic() - started
+        finally:
+            gc.unfreeze()
 
         assert len(results) == AT_ONCE
         # One after another they would take AT_ONCE * SLEEP seconds.

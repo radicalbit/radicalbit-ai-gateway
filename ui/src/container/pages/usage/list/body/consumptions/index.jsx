@@ -8,6 +8,8 @@ import {
 import { TriangleAlert } from 'lucide-react';
 import { useId } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import A2aInvocationsGraph from './a2a-invocations-graph';
+import A2aKeysTable from './a2a-keys-table';
 import CostsGraph from './costs-graph';
 import CostTable from './cost-table';
 import InvocationsGraph from './invocations-graph';
@@ -49,6 +51,10 @@ function Consumptions() {
       <McpInvocationsGraph />
 
       <McpKeysTable />
+
+      <A2aInvocationsGraph />
+
+      <A2aKeysTable />
     </div>
   );
 }

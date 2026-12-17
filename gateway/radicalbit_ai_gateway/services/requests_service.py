@@ -255,6 +255,9 @@ class RequestsService:
                     trace_id=trace_ids.get(str(row.request_uuid)),
                     total_tokens=summary.total_tokens,
                     cost=summary.cost,
+                    a2a_agent=_or_none(summary.a2a_agent),
+                    a2a_method=_or_none(summary.a2a_method),
+                    a2a_denied=_or_none(summary.a2a_denied),
                     icons=_icons(summary),
                 )
             )

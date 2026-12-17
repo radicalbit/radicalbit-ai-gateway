@@ -13,6 +13,10 @@ from httpx import ASGITransport, AsyncClient
 import pytest
 
 from radicalbit_ai_gateway.middleware.exception_handlers import add_exception_handler
+from radicalbit_ai_gateway.models.a2a_usage_dto import (
+    A2aAgentChartDataDTO,
+    A2aAgentChartDataSeriesDTO,
+)
 from radicalbit_ai_gateway.models.event_dto import (
     ChartDataSeriesDTO,
     CostChartDataDTO,
@@ -36,6 +40,7 @@ from radicalbit_ai_gateway.models.mcp_usage_dto import (
     McpServerChartDataSeriesDTO,
 )
 from radicalbit_ai_gateway.routes.dashboard_route import DashboardRoute
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.event_service import EventService
 from radicalbit_ai_gateway.services.mcp_usage_service import McpUsageService
 from radicalbit_ai_gateway.services.project_service import ProjectService
@@ -76,6 +81,7 @@ SERVICE_SPECS = {
     'request': RequestEventService,
     'project': ProjectService,
     'mcp': McpUsageService,
+    'a2a': A2aUsageService,
 }
 
 
@@ -111,6 +117,7 @@ def app(services):
         request_event_service=services.request,
         project_service=services.project,
         mcp_usage_service=services.mcp,
+        a2a_usage_service=services.a2a,
     )
     app = FastAPI(title='AI Gateway', debug=True)
     add_exception_handler(app, GatewayError, gateway_exception_handler)
@@ -266,6 +273,80 @@ def _mcp_entity_cases():
             [{'total': 7, 'data': [_series(series_name, [7], uuid)]}],
             {'route_names': ROUTES, 'tags': TAGS},
             id=f'mcp-{name}-filtered',
+        )
+
+
+def _a2a_chart(total, *series, granularity='hours', timestamp=COST_TS):
+    return A2aAgentChartDataDTO(
+        granularity=granularity, timestamp=timestamp, data=list(series), total=total
+    )
+
+
+def _a2a_entity_chart(group_by: str, entity_value: str, data: list[int]):
+    return _a2a_chart(
+        sum(data),
+        A2aAgentChartDataSeriesDTO(
+            name='SendMessage' if group_by == 'agents' else 'retail',
+            uuid=None if group_by == 'agents' else UUID(entity_value),
+            data=data,
+        ),
+        timestamp=[1736330400 + 3600 * i for i in range(len(data))],
+    )
+
+
+# (id, path, grouping the route stands for, entity value)
+A2A_ENTITIES = [
+    ('agent', '/routes/a2a/agents/agent/indexer/stream', 'agents', 'indexer'),
+    (
+        'group',
+        f'/routes/a2a/agents/group/{MCP_GROUP_UUID}/stream',
+        'groups',
+        MCP_GROUP_UUID,
+    ),
+    ('key', f'/routes/a2a/agents/key/{MCP_KEY_UUID}/stream', 'keys', MCP_KEY_UUID),
+]
+
+
+def _a2a_entity_cases():
+    for name, path, group_by, value in A2A_ENTITIES:
+        uuid = None if group_by == 'agents' else value
+        series_name = 'SendMessage' if group_by == 'agents' else 'retail'
+        yield pytest.param(
+            path,
+            {},
+            'a2a',
+            'get_a2a_agent_chart_data_by_entity',
+            [
+                _a2a_entity_chart(group_by, value, [2, 3]),
+                _a2a_entity_chart(group_by, value, [2, 6]),
+            ],
+            [
+                {
+                    'granularity': 'hours',
+                    'timestamp': COST_TS,
+                    'total': 5,
+                    'data': [_series(series_name, [2, 3], uuid)],
+                },
+                {'total': 8},
+            ],
+            {
+                'project_uuid': PROJECT_UUID,
+                'group_by': group_by,
+                'entity_value': value,
+                'route_names': None,
+                'tags': None,
+            },
+            id=f'a2a-{name}',
+        )
+        yield pytest.param(
+            path,
+            {'routes': ROUTES, 'tags': TAGS},
+            'a2a',
+            'get_a2a_agent_chart_data_by_entity',
+            [_a2a_entity_chart(group_by, value, [7])],
+            [{'total': 7, 'data': [_series(series_name, [7], uuid)]}],
+            {'route_names': ROUTES, 'tags': TAGS},
+            id=f'a2a-{name}-filtered',
         )
 
 
@@ -563,6 +644,58 @@ STREAM_CASES = [
         {},
         id='mcp-entity-empty',
     ),
+    pytest.param(
+        '/routes/a2a/agents/stream',
+        {},
+        'a2a',
+        'get_a2a_agent_chart_data',
+        [
+            _a2a_chart(5, A2aAgentChartDataSeriesDTO(name='indexer', data=[2, 3])),
+            _a2a_chart(8, A2aAgentChartDataSeriesDTO(name='indexer', data=[2, 6])),
+        ],
+        [
+            {
+                'granularity': 'hours',
+                'timestamp': COST_TS,
+                'total': 5,
+                'data': [_series('indexer', [2, 3])],
+            },
+            {'total': 8},
+        ],
+        {'group_by': 'agents'},
+        id='a2a-agents-default-agents',
+    ),
+    *(
+        pytest.param(
+            '/routes/a2a/agents/stream',
+            {'group_by': group_by},
+            'a2a',
+            'get_a2a_agent_chart_data',
+            [
+                _a2a_chart(
+                    4,
+                    A2aAgentChartDataSeriesDTO(
+                        name='retail', uuid=UUID(MCP_GROUP_UUID), data=[4]
+                    ),
+                )
+            ],
+            [{'data': [_series('retail', [4], MCP_GROUP_UUID)]}],
+            {'group_by': group_by},
+            id=f'a2a-agents-{group_by}',
+        )
+        for group_by in ('groups', 'keys')
+    ),
+    pytest.param(
+        '/routes/a2a/agents/stream',
+        {'routes': ROUTES, 'tags': TAGS},
+        'a2a',
+        'get_a2a_agent_chart_data',
+        [_a2a_chart(7, A2aAgentChartDataSeriesDTO(name='indexer', data=[7]))],
+        [{'total': 7, 'data': [_series('indexer', [7])]}],
+        {'route_names': ROUTES, 'tags': TAGS},
+        id='a2a-agents-filtered',
+    ),
+    *_a2a_entity_cases(),
 ]
 
 
@@ -713,6 +846,23 @@ async def test_limits_stream_sends_progress_bars_and_forwards_filters(app, servi
             )
             for name, path, group_by, value in MCP_ENTITIES
         ),
+        pytest.param(
+            '/routes/a2a/agents/stream',
+            'a2a',
+            'get_a2a_agent_chart_data',
+            _a2a_chart(0, timestamp=[1736208000]),
+            id='a2a-agents',
+        ),
+        *(
+            pytest.param(
+                path,
+                'a2a',
+                'get_a2a_agent_chart_data_by_entity',
+                _a2a_entity_chart(group_by, value, [1]),
+                id=f'a2a-{name}',
+            )
+            for name, path, group_by, value in A2A_ENTITIES
+        ),
     ],
 )
 async def test_a_look_back_window_is_recomputed_on_every_tick(
@@ -745,6 +895,11 @@ async def test_a_look_back_window_is_recomputed_on_every_tick(
         *(
             pytest.param(path, {}, id=f'mcp-{name}')
             for name, path, _, _ in MCP_ENTITIES
+        ),
+        pytest.param('/routes/a2a/agents/stream', {}, id='a2a-agents'),
+        *(
+            pytest.param(path, {}, id=f'a2a-{name}')
+            for name, path, _, _ in A2A_ENTITIES
         ),
     ],
 )
@@ -793,6 +948,8 @@ def test_compute_sse_time_range_rolls_a_look_back_and_keeps_fixed_bounds():
     [
         pytest.param('/routes/mcp/servers/stream', id='mcp-servers'),
         *(pytest.param(path, id=f'mcp-{name}') for name, path, _, _ in MCP_ENTITIES),
+        pytest.param('/routes/a2a/agents/stream', id='a2a-agents'),
+        *(pytest.param(path, id=f'a2a-{name}') for name, path, _, _ in A2A_ENTITIES),
     ],
 )
 async def test_an_unknown_project_fails_before_the_stream_opens(app, services, path):
@@ -810,6 +967,9 @@ async def test_a_malformed_grouping_or_entity_uuid_is_rejected(app, services):
         ('/routes/mcp/servers/stream', {'group_by': 'models'}),
         ('/routes/mcp/servers/group/not-a-uuid/stream', None),
         ('/routes/mcp/servers/key/not-a-uuid/stream', None),
+        ('/routes/a2a/agents/stream', {'group_by': 'services'}),
+        ('/routes/a2a/agents/group/not-a-uuid/stream', None),
+        ('/routes/a2a/agents/key/not-a-uuid/stream', None),
     ):
         response = await _get(app, path, params)
         assert response.status_code == 422, path

@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp
 from typing_extensions import override
 
+from radicalbit_ai_gateway.a2a_proxy.upstream_client import A2aUpstreamClient
 from radicalbit_ai_gateway.alerting.alert_dispatch import AlertDispatcher
 from radicalbit_ai_gateway.alerting.alert_store import build_alert_store
 from radicalbit_ai_gateway.alerting.alert_window_scheduler import (
@@ -29,6 +30,7 @@ from radicalbit_ai_gateway.alerting.alert_window_scheduler import (
 )
 from radicalbit_ai_gateway.auth.api_key_validator import ApiKeyValidator
 from radicalbit_ai_gateway.db.clickhouse_database import ClickHouseDatabase
+from radicalbit_ai_gateway.db.dao.a2a_task_dao import A2aTaskDAO
 from radicalbit_ai_gateway.db.dao.alert_dao import AlertDAO
 from radicalbit_ai_gateway.db.dao.alert_rule_dao import AlertRuleDAO
 from radicalbit_ai_gateway.db.dao.event_dao import EventDAO
@@ -42,6 +44,7 @@ from radicalbit_ai_gateway.db.dao.project_config_dao import ProjectConfigDAO
 from radicalbit_ai_gateway.db.dao.project_dao import ProjectDAO
 from radicalbit_ai_gateway.db.dao.request_event_dao import RequestEventDAO
 from radicalbit_ai_gateway.db.database import Database
+from radicalbit_ai_gateway.endpoints.a2a.route import A2aRoute
 from radicalbit_ai_gateway.endpoints.chat_completions.route import ChatCompletionsRoute
 from radicalbit_ai_gateway.endpoints.common.admission import Admission
 from radicalbit_ai_gateway.endpoints.decision.route import DecisionRoute
@@ -66,6 +69,7 @@ from radicalbit_ai_gateway.models.project_dto import ProjectOut
 from radicalbit_ai_gateway.models.project_entry import ProjectEntry
 from radicalbit_ai_gateway.plugins.loader import discover_plugins, init_plugins
 from radicalbit_ai_gateway.prompt_manager import PromptManager
+from radicalbit_ai_gateway.routes.a2a_task_route import A2aTaskRoute
 from radicalbit_ai_gateway.routes.alert_rule_route import AlertRuleRoute
 from radicalbit_ai_gateway.routes.configs_route import ConfigsRoute, ConfigsRouteConfig
 from radicalbit_ai_gateway.routes.dashboard_route import DashboardRoute
@@ -77,6 +81,10 @@ from radicalbit_ai_gateway.routes.secrets_route import SecretsRoute, SecretsRout
 from radicalbit_ai_gateway.routes.tag_route import TagRoute
 from radicalbit_ai_gateway.routes.tracing_route import TracingRoute
 from radicalbit_ai_gateway.routes.usage_route import UsageRoute
+from radicalbit_ai_gateway.services.a2a_catalog_service import A2aCatalogService
+from radicalbit_ai_gateway.services.a2a_service import A2aService
+from radicalbit_ai_gateway.services.a2a_task_service import A2aTaskService
+from radicalbit_ai_gateway.services.a2a_usage_service import A2aUsageService
 from radicalbit_ai_gateway.services.alert_rule_service import AlertRuleService
 from radicalbit_ai_gateway.services.api_key_security import ApiKeySecurity
 from radicalbit_ai_gateway.services.config_generator_service import (
@@ -96,6 +104,7 @@ from radicalbit_ai_gateway.services.tracing_service import TracingService
 from radicalbit_ai_gateway.telemetry.tracing import init_tracing
 from radicalbit_ai_gateway.utils.app_config import get_app_config
 from radicalbit_ai_gateway.utils.exceptions import (
+    A2aError,
     AlertRuleInternalError,
     AlertRuleInvalidEventError,
     AlertRuleInvalidTargetError,
@@ -113,6 +122,7 @@ from radicalbit_ai_gateway.utils.exceptions import (
     RequestRateLimitExceeded,
     SecretsBackendError,
     TokenLimitExceeded,
+    a2a_exception_handler,
     alert_rule_exception_handler,
     api_key_exception_handler,
     audio_duration_limit_exceeded_handler,
@@ -174,6 +184,7 @@ project_budget_limit_dao = ProjectBudgetLimitDAO(database)
 event_dao = EventDAO(ch_database)
 request_event_dao = RequestEventDAO(ch_database)
 otel_traces_dao = OtelTracesDAO(ch_database)
+a2a_task_dao = A2aTaskDAO(database)
 api_key_security = ApiKeySecurity()
 
 project_configs: dict[str, ProjectEntry] = {}
@@ -214,6 +225,20 @@ requests_service = RequestsService(
 )
 mcp_service = McpService(upstream_client=McpUpstreamClient())
 mcp_usage_service = McpUsageService(
+    event_dao=event_dao,
+    key_service=key_service,
+    group_service=group_service,
+)
+a2a_upstream_client = A2aUpstreamClient()
+a2a_service = A2aService(task_dao=a2a_task_dao, upstream_client=a2a_upstream_client)
+a2a_catalog_service = A2aCatalogService(upstream_client=a2a_upstream_client)
+a2a_task_service = A2aTaskService(
+    task_dao=a2a_task_dao,
+    event_dao=event_dao,
+    request_event_dao=request_event_dao,
+    catalog=a2a_catalog_service,
+)
+a2a_usage_service = A2aUsageService(
     event_dao=event_dao,
     key_service=key_service,
     group_service=group_service,
@@ -415,6 +440,7 @@ app.include_router(
         request_event_service=request_event_service,
         project_service=project_service,
         mcp_usage_service=mcp_usage_service,
+        a2a_usage_service=a2a_usage_service,
     ),
     prefix=prefix,
 )
@@ -444,6 +470,14 @@ app.include_router(
         event_service=event_service,
         project_service=project_service,
         mcp_usage_service=mcp_usage_service,
+        a2a_usage_service=a2a_usage_service,
+    ),
+    prefix=prefix,
+)
+app.include_router(
+    A2aTaskRoute.get_a2a_task_router(
+        a2a_task_service=a2a_task_service,
+        project_service=project_service,
     ),
     prefix=prefix,
 )
@@ -478,6 +512,7 @@ add_exception_handler(app, JudgeInternalError, judge_exception_handler)
 add_exception_handler(app, BudgetLimitExceeded, budget_limiter_exception_handler)
 add_exception_handler(app, AuthRegistryError, auth_registry_exception_handler)
 add_exception_handler(app, McpTransportError, mcp_transport_exception_handler)
+add_exception_handler(app, A2aError, a2a_exception_handler)
 add_exception_handler(app, AlertRuleNotFoundError, alert_rule_exception_handler)
 add_exception_handler(app, AlertRuleInvalidEventError, alert_rule_exception_handler)
 add_exception_handler(app, AlertRuleInvalidTargetError, alert_rule_exception_handler)
@@ -492,6 +527,8 @@ app.include_router(
 )
 # Root-level like /v1/... (NOT under /public/api/v1): inbound MCP proxy.
 app.include_router(McpRoute.get_mcp_router(mcp_service, admission))
+# Root-level like /v1/...: A2A agents proxy.
+app.include_router(A2aRoute.get_a2a_router(a2a_service, a2a_catalog_service, admission))
 # Root-level like /v1/...: Typesafe's decision endpoint, passed through.
 app.include_router(DecisionRoute.get_decision_router(admission))
 app.include_router(

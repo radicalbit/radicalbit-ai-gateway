@@ -14,6 +14,12 @@ MIGRATIONS_DIR = (
     Path(__file__).resolve().parents[3] / 'clickhouse-migrations' / 'migrations'
 )
 
+# Fixed, not random: a bloom filter keeps a granule for an absent value about
+# one time in a hundred, so random UUIDs failed a lookup about one run in
+# fifty. Fixed ones get the same answer on every run.
+STORED_UUIDS = [uuid.UUID(f'00000000-0000-4000-8000-{i:012d}') for i in range(1, 7)]
+UNKNOWN_UUID = uuid.UUID('ffffffff-ffff-4fff-bfff-ffffffffffff')
+
 
 def _up_statements(migration: Path) -> list[str]:
     """Return the statements of the `-- +goose Up` section of a migration."""
@@ -87,10 +93,11 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
 
     def test_index_is_materialized_for_events_stored_before_the_migration(self):
         self.migrate(until='013')
-        for _ in range(3):
+        for request_uuid in STORED_UUIDS[:3]:
             self.execute(
                 'INSERT INTO default.event (REQUEST_UUID, TIMESTAMP, EVENT_TYPE) '
-                "VALUES (generateUUIDv4(), now64(9, 'UTC'), 'input_tokens')"
+                "VALUES (:request_uuid, now64(9, 'UTC'), 'input_tokens')",
+                request_uuid=str(request_uuid),
             )
 
         self.migrate()
@@ -99,7 +106,7 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         assert self.request_uuid_index() == [('idx_request_uuid', 'bloom_filter', 1)]
         # A lookup of an unknown request UUID drops every granule of the old
         # parts, which only happens once the index is built for them.
-        assert self.granules_after_lookup(uuid.uuid4()) == 'Granules: 0/3'
+        assert self.granules_after_lookup(UNKNOWN_UUID) == 'Granules: 0/3'
 
     def test_fresh_database_gets_a_bloom_filter_index_on_request_event(self):
         self.migrate()
@@ -112,12 +119,16 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         self.migrate(until='014')
         # Two routes in each part: the primary key, which leads with
         # ROUTE_NAME, cannot rule a request UUID out, only the skip index can.
-        for _ in range(3):
+        for route_a, route_b in zip(
+            STORED_UUIDS[0::2], STORED_UUIDS[1::2], strict=True
+        ):
             self.execute(
                 'INSERT INTO default.request_event '
                 '(REQUEST_UUID, TIMESTAMP, ROUTE_NAME) VALUES '
-                "(generateUUIDv4(), now64(9, 'UTC'), 'route-a'), "
-                "(generateUUIDv4(), now64(9, 'UTC'), 'route-b')"
+                "(:route_a, now64(9, 'UTC'), 'route-a'), "
+                "(:route_b, now64(9, 'UTC'), 'route-b')",
+                route_a=str(route_a),
+                route_b=str(route_b),
             )
 
         self.migrate()
@@ -126,5 +137,5 @@ class TestClickHouseMigrations(DatabaseIntegrationClickhouse):
         # Opening an unknown request drops every granule of the old parts,
         # which only happens once the index is built for them.
         assert (
-            self.granules_after_lookup(uuid.uuid4(), 'request_event') == 'Granules: 0/3'
+            self.granules_after_lookup(UNKNOWN_UUID, 'request_event') == 'Granules: 0/3'
         )

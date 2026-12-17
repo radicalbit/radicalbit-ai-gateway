@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  firedIcons, formatOffset, requestSteps, selectedRequestUuid,
+  firedIcons, formatOffset, requestSteps, selectedRequestUuid, selectedRowKey,
 } from './helpers';
 
 const ITEMS = [{ requestUuid: 'a' }, { requestUuid: 'b' }, { requestUuid: 'c' }];
@@ -20,6 +20,16 @@ describe('selectedRequestUuid', () => {
 
   it('selects nothing on an empty page', () => {
     expect(selectedRequestUuid([], 'b')).toBeUndefined();
+  });
+});
+
+describe('selectedRowKey', () => {
+  it('selects the key in the URL when it is on the page', () => {
+    expect(selectedRowKey(['a', 'b'], 'b')).toBe('b');
+  });
+
+  it('selects the first key when the key in the URL is not on the page', () => {
+    expect(selectedRowKey(['a', 'b'], 'z')).toBe('a');
   });
 });
 
@@ -266,5 +276,49 @@ describe('formatOffset', () => {
 
   it('switches to seconds from one second', () => {
     expect(formatOffset(3921.4)).toBe('3.92 s');
+  });
+});
+
+describe('requestSteps for A2A invocations', () => {
+  const A2A_EVENT = {
+    ...EVENT,
+    eventType: 'A2A_INVOCATION',
+    timestamp: '2026-11-02T14:31:55.000Z',
+    a2aMethod: 'SendMessage',
+    a2aAgent: 'researcher',
+    a2aTaskId: 'task-1',
+    a2aContextId: 'ctx-1',
+    a2aState: 'TASK_STATE_WORKING',
+    a2aHops: 1,
+    a2aDenied: '',
+  };
+
+  it('shows the A2A fields, skipping the empty refusal', () => {
+    const [step] = requestSteps({ ...REQUEST, events: [A2A_EVENT] });
+
+    expect(step.fields).toEqual([
+      { name: 'a2aMethod', value: 'SendMessage' },
+      { name: 'a2aAgent', value: 'researcher' },
+      { name: 'a2aTaskId', value: 'task-1' },
+      { name: 'a2aState', value: 'TASK_STATE_WORKING' },
+      { name: 'a2aHops', value: '1' },
+    ]);
+    expect(step.tone).toBe('primary');
+  });
+
+  it('shows a refused invocation with its reason, in the error tone', () => {
+    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, a2aState: '', a2aDenied: 'hop_limit' }] });
+
+    expect(step.fields).toContainEqual({ name: 'a2aDenied', value: 'hop_limit' });
+    expect(step.tone).toBe('error');
+  });
+
+  it('shows a task state change by its state and task', () => {
+    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, eventType: 'A2A_TASK_STATUS_CHANGE' }] });
+
+    expect(step.fields).toEqual([
+      { name: 'a2aState', value: 'TASK_STATE_WORKING' },
+      { name: 'a2aTaskId', value: 'task-1' },
+    ]);
   });
 });

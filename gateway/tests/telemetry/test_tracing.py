@@ -438,6 +438,35 @@ async def test_a_client_that_leaves_before_the_stream_starts_ends_the_span(spans
     assert span.name == 'serve.workflow'
 
 
+class _Collecting(StreamingResponseWithStatusCode):
+    """A streaming response that collects what it sends."""
+
+    def __init__(self, chunks: list[str]) -> None:
+        self.sent_chunks: list[str] = []
+
+        async def body() -> AsyncIterator[str]:
+            for chunk in chunks:
+                self.sent_chunks.append(chunk)
+                yield chunk
+
+        super().__init__(body())
+
+    def to_json(self) -> object:
+        return self.sent_chunks
+
+
+async def test_a_stream_is_recorded_as_output_once_it_is_sent(spans):
+    @task(name='relay')
+    async def relay() -> _Collecting:
+        return _Collecting(['a', 'b'])
+
+    await _serve(await relay())
+
+    span = _one(spans, 'relay.task')
+    assert span.attributes is not None
+    assert json.loads(str(span.attributes['traceloop.entity.output'])) == ['a', 'b']
+
+
 @dataclasses.dataclass
 class _Point:
     x: int

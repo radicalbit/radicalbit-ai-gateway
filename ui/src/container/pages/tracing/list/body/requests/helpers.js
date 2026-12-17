@@ -48,6 +48,8 @@ const FIELDS_BY_TYPE = {
   GUARDRAIL: ['guardrailName', 'guardrailType', 'guardrailWhere', 'guardrailBehavior', 'isJudge'],
   ROUTING: ['routingName', 'routingSelectedModelId'],
   MCP_INVOCATION: ['mcpMethod', 'mcpAlias', 'mcpTarget'],
+  A2A_INVOCATION: ['a2aMethod', 'a2aAgent', 'a2aTaskId', 'a2aState', 'a2aHops', 'a2aDenied'],
+  A2A_TASK_STATUS_CHANGE: ['a2aState', 'a2aTaskId'],
   LIMIT_THRESHOLD: ['threshold_percentage', ...LIMIT_FIELDS],
   ...Object.fromEntries(LIMIT_EVENT_TYPES.map((eventType) => [eventType, LIMIT_FIELDS])),
 };
@@ -101,8 +103,8 @@ const eventFields = (event) => {
     .map(({ name, value }) => ({ name, value: formatField(name, value) }));
 };
 
-const eventTone = ({ blocking, eventType, guardrailBehavior }) => {
-  if (blocking) {
+const eventTone = ({ a2aDenied, blocking, eventType, guardrailBehavior }) => {
+  if (blocking || a2aDenied) {
     return 'error';
   }
 
@@ -175,15 +177,15 @@ const formatOffset = (ms) => {
   return `${(ms / 1000).toFixed(2)} s`;
 };
 
-const selectedRequestUuid = (items, requestUuid) => {
-  const isOnPage = items.some((item) => item.requestUuid === requestUuid);
-
-  if (isOnPage) {
-    return requestUuid;
+const selectedRowKey = (keys, key) => {
+  if (keys.includes(key)) {
+    return key;
   }
 
-  return items[0]?.requestUuid;
+  return keys[0];
 };
+
+const selectedRequestUuid = (items, requestUuid) => selectedRowKey(items.map((item) => item.requestUuid), requestUuid);
 
 const firedIcons = (icons) => ICON_KINDS
   .filter((kind) => icons[kind])
@@ -194,5 +196,5 @@ const firedIcons = (icons) => ICON_KINDS
   }));
 
 export {
-  firedIcons, formatOffset, requestSteps, selectedRequestUuid,
+  firedIcons, formatOffset, isShown, requestSteps, selectedRequestUuid, selectedRowKey,
 };

@@ -82,6 +82,42 @@ class TestRequestDetailRoute(unittest.TestCase):
         assert event['eventType'] == 'RATE_LIMIT'
         assert event['blocking'] is True
 
+    def test_a2a_fields_are_camel_case(self):
+        self.requests_service.get_request.return_value = RequestDetailDTO(
+            request_uuid=self.request_uuid,
+            route_name='agents',
+            http_status_code=200,
+            duration_ms=1.0,
+            created_at=1773144000,
+            events=[
+                EventDTO(
+                    event_type='A2A_INVOCATION',
+                    timestamp=dt.datetime(2026, 3, 10, tzinfo=dt.UTC),
+                    value=1,
+                    cost=0,
+                    a2a_method='SendMessage',
+                    a2a_agent='indexer',
+                    a2a_task_id='task-1',
+                    a2a_context_id='ctx-1',
+                    a2a_state='TASK_STATE_COMPLETED',
+                    a2a_hops=1,
+                    a2a_denied=None,
+                )
+            ],
+        )
+
+        [event] = self.client.get(self.url).json()['events']
+
+        assert {k: v for k, v in event.items() if k.startswith('a2a')} == {
+            'a2aMethod': 'SendMessage',
+            'a2aAgent': 'indexer',
+            'a2aTaskId': 'task-1',
+            'a2aContextId': 'ctx-1',
+            'a2aState': 'TASK_STATE_COMPLETED',
+            'a2aHops': 1,
+            'a2aDenied': None,
+        }
+
     def test_an_unknown_request_is_404(self):
         self.requests_service.get_request.side_effect = GatewayNotFoundError(
             f"Request '{self.request_uuid}' not found"

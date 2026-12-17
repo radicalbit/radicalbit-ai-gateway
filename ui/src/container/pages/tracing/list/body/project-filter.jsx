@@ -20,6 +20,7 @@ function ProjectFilter({ id }) {
         prev.delete('projectUuid');
         prev.delete('routes');
         prev.delete('tags');
+        prev.delete('taskAgent');
         return prev;
       }, { replace: true });
     }
@@ -37,6 +38,7 @@ function ProjectFilter({ id }) {
 
       prev.delete('routes');
       prev.delete('tags');
+      prev.delete('taskAgent');
 
       return prev;
     });

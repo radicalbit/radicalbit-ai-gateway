@@ -640,6 +640,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             't-audio': 'audio_transcriptions.workflow',
             't-decision': 'decision_model.workflow',
             't-mcp': 'mcp_request.workflow',
+            't-a2a': 'a2a_request.workflow',
             't-other': 'something_else',
         }
         self.insert(
@@ -767,6 +768,7 @@ class OtelTracesDAOTest(DatabaseIntegrationClickhouse):
             't-audio': 'transcriptions',
             't-decision': 'decision_model',
             't-mcp': 'mcp',
+            't-a2a': 'a2a',
             't-other': '',
         }
         by_type = await page(
