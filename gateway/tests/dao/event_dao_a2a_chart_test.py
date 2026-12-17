@@ -126,7 +126,7 @@ class EventDAOA2aAgentChartTest(DatabaseIntegrationClickhouse):
             [
                 a2a_event(),
                 a2a_event(event_type='MCP_INVOCATION'),
-                a2a_event(event_type='A2A_TASK_STATUS'),
+                a2a_event(event_type='A2A_TASK_STATUS_CHANGE'),
                 a2a_event(project_uuid=PROJECT_B),
             ]
         )

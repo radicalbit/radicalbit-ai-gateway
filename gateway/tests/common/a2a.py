@@ -566,7 +566,7 @@ def a2a_columns(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def status_events(recorded: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [e for e in recorded if e['EVENT_TYPE'] is EventType.A2A_TASK_STATUS]
+    return [e for e in recorded if e['EVENT_TYPE'] is EventType.A2A_TASK_STATUS_CHANGE]
 
 
 def journey(recorded: list[dict[str, Any]]) -> list[tuple[str, str, str]]:

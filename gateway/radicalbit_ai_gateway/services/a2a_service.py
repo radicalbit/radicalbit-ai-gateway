@@ -1,5 +1,5 @@
 """JSON-RPC proxy to a route's A2A agents: hop limit, task state, the
-A2A_INVOCATION event of every call and the A2A_TASK_STATUS event of every
+A2A_INVOCATION event of every call and the A2A_TASK_STATUS_CHANGE event of every
 task state change it observes.
 
 There is no task ownership check: any key admitted on the route reaches any
@@ -44,7 +44,7 @@ from radicalbit_ai_gateway.models.a2a_task import (
 from radicalbit_ai_gateway.models.auth_dto import KeyDetails
 from radicalbit_ai_gateway.models.event_payload import (
     A2aInvocationEventPayload,
-    A2aTaskStatusEventPayload,
+    A2aTaskStatusChangeEventPayload,
 )
 from radicalbit_ai_gateway.models.event_type import EventType
 from radicalbit_ai_gateway.models.project_entry import ProjectEntry
@@ -111,7 +111,7 @@ class A2aCall:
 
 
 class _TaskStatuses:
-    """The task states one call observes: an A2A_TASK_STATUS event for each
+    """The task states one call observes: an A2A_TASK_STATUS_CHANGE event for each
     state change, a task's journey.
 
     A task's previous state is the one stored for it (``a2a_task``) when the
@@ -672,9 +672,9 @@ class A2aService:
             return
         try:
             emit_event(
-                A2aTaskStatusEventPayload(
+                A2aTaskStatusChangeEventPayload(
                     **call.envelope,
-                    event_type=EventType.A2A_TASK_STATUS,
+                    event_type=EventType.A2A_TASK_STATUS_CHANGE,
                     value=1.0,
                     a2a_method=call.method,
                     a2a_agent=call.agent,

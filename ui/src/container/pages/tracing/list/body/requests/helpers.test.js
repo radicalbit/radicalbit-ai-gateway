@@ -314,7 +314,7 @@ describe('requestSteps for A2A invocations', () => {
   });
 
   it('shows a task state change by its state and task', () => {
-    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, eventType: 'A2A_TASK_STATUS' }] });
+    const [step] = requestSteps({ ...REQUEST, events: [{ ...A2A_EVENT, eventType: 'A2A_TASK_STATUS_CHANGE' }] });
 
     expect(step.fields).toEqual([
       { name: 'a2aState', value: 'TASK_STATE_WORKING' },

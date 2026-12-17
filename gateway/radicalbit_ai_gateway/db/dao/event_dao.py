@@ -2004,7 +2004,7 @@ class EventDAO:
         """
         T = self.T
         conditions = self._a2a_task_conditions(
-            event_type=EventType.A2A_TASK_STATUS,
+            event_type=EventType.A2A_TASK_STATUS_CHANGE,
             project_uuid=project_uuid,
             route_name=route_name,
             agent_id=agent_id,

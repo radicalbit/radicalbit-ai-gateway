@@ -7,7 +7,7 @@ from unittest.mock import patch
 from radicalbit_ai_gateway.events.events_processor import emit_event
 from radicalbit_ai_gateway.models.event_payload import (
     A2aInvocationEventPayload,
-    A2aTaskStatusEventPayload,
+    A2aTaskStatusChangeEventPayload,
     McpInvocationEventPayload,
 )
 from radicalbit_ai_gateway.models.event_type import EventType
@@ -51,7 +51,7 @@ def _payload(**overrides) -> A2aInvocationEventPayload:
 
 def _emit_and_capture(
     payload: A2aInvocationEventPayload
-    | A2aTaskStatusEventPayload
+    | A2aTaskStatusChangeEventPayload
     | McpInvocationEventPayload,
 ) -> dict[str, Any]:
     with patch(BUFFER) as buffer:
@@ -118,9 +118,9 @@ def test_other_events_write_the_empty_defaults():
 def test_a_task_status_is_recorded_at_the_time_it_was_observed():
     observed_at = datetime(2025, 1, 8, 10, 0, 0, tzinfo=UTC)
     row = _emit_and_capture(
-        A2aTaskStatusEventPayload(
+        A2aTaskStatusChangeEventPayload(
             **ENVELOPE,
-            event_type=EventType.A2A_TASK_STATUS,
+            event_type=EventType.A2A_TASK_STATUS_CHANGE,
             value=1.0,
             a2a_method='SendStreamingMessage',
             a2a_agent='indexer',
@@ -130,7 +130,7 @@ def test_a_task_status_is_recorded_at_the_time_it_was_observed():
         )
     )
 
-    assert row['EVENT_TYPE'] is EventType.A2A_TASK_STATUS
+    assert row['EVENT_TYPE'] is EventType.A2A_TASK_STATUS_CHANGE
     assert row['TIMESTAMP'] == observed_at
     assert (row['A2A_TASK_ID'], row['A2A_STATE']) == (
         'task-1',

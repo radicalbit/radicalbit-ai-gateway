@@ -49,7 +49,7 @@ const FIELDS_BY_TYPE = {
   ROUTING: ['routingName', 'routingSelectedModelId'],
   MCP_INVOCATION: ['mcpMethod', 'mcpAlias', 'mcpTarget'],
   A2A_INVOCATION: ['a2aMethod', 'a2aAgent', 'a2aTaskId', 'a2aState', 'a2aHops', 'a2aDenied'],
-  A2A_TASK_STATUS: ['a2aState', 'a2aTaskId'],
+  A2A_TASK_STATUS_CHANGE: ['a2aState', 'a2aTaskId'],
   LIMIT_THRESHOLD: ['threshold_percentage', ...LIMIT_FIELDS],
   ...Object.fromEntries(LIMIT_EVENT_TYPES.map((eventType) => [eventType, LIMIT_FIELDS])),
 };

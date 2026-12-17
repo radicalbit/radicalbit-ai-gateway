@@ -69,7 +69,7 @@ def a2a_event(
 
 
 def status(**kwargs):
-    return a2a_event(event_type='A2A_TASK_STATUS', **kwargs)
+    return a2a_event(event_type='A2A_TASK_STATUS_CHANGE', **kwargs)
 
 
 def refused(a2a_denied: str = 'invalid', **kwargs):

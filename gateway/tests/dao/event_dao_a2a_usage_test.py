@@ -118,7 +118,7 @@ class EventDAOA2aKeyUsageTest(DatabaseIntegrationClickhouse):
             [
                 a2a_event(),
                 a2a_event(**KEY_2_CALLER, event_type='MCP_INVOCATION'),
-                a2a_event(**KEY_2_CALLER, event_type='A2A_TASK_STATUS'),
+                a2a_event(**KEY_2_CALLER, event_type='A2A_TASK_STATUS_CHANGE'),
                 a2a_event(**KEY_2_CALLER, project_uuid=PROJECT_B),
             ]
         )

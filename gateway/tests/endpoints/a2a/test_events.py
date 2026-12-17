@@ -1,4 +1,4 @@
-"""What an A2A call records: its A2A_INVOCATION event, the A2A_TASK_STATUS
+"""What an A2A call records: its A2A_INVOCATION event, the A2A_TASK_STATUS_CHANGE
 event of each task state change it observes, and its REQUEST event.
 """
 
@@ -335,7 +335,7 @@ async def test_a_stream_the_client_leaves_is_still_recorded(
 
 
 # ---------------------------------------------------------------------------
-# Task journey: A2A_TASK_STATUS
+# Task journey: A2A_TASK_STATUS_CHANGE
 # ---------------------------------------------------------------------------
 
 

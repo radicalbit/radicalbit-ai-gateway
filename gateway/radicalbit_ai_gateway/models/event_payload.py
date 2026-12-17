@@ -134,7 +134,9 @@ class A2aInvocationEventPayload(EventBase[Literal[EventType.A2A_INVOCATION]]):
     a2a_denied: str = ''
 
 
-class A2aTaskStatusEventPayload(EventBase[Literal[EventType.A2A_TASK_STATUS]]):
+class A2aTaskStatusChangeEventPayload(
+    EventBase[Literal[EventType.A2A_TASK_STATUS_CHANGE]]
+):
     """A task entered ``a2a_state``, as the gateway observed it during a call
     (``a2a_method``) to the agent: one event per state change, a task's journey.
 
@@ -247,7 +249,7 @@ EventPayload = Annotated[
         LimitEventPayload,
         McpInvocationEventPayload,
         A2aInvocationEventPayload,
-        A2aTaskStatusEventPayload,
+        A2aTaskStatusChangeEventPayload,
     ],
     Field(discriminator='event_type'),
 ]
