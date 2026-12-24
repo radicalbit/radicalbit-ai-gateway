@@ -35,7 +35,7 @@
     "react-dom": "^19.2.8",
     "react-redux": "^9.3.0",
     "react-router-dom": "^7.18.4",
-    "vite": "^8.3.0",
+    "vite": "^8.3.7",
     "vite-plugin-svgr": "^5.2.0",
     "yup": "^1.4.0"
   },
