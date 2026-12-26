@@ -687,7 +687,7 @@ class _BaseChatOpenAI(ChatModel, BaseModel):
             extra_body=self._native_responses_payload(body),
         ) as response:
             async for event in with_chunk_timeout(
-                iter_sse_events(response.iter_lines()),
+                iter_sse_events(response.iter_text()),
                 self.stream_chunk_timeout,
                 self.model_name,
             ):

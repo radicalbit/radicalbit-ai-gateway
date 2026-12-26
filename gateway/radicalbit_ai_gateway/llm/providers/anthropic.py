@@ -565,7 +565,7 @@ class ChatAnthropic(ChatModel):
         async with client.messages.with_streaming_response.create(
             stream=True, **self._native_messages_call(body, headers)
         ) as response:
-            async for event in iter_sse_events(response.iter_lines()):
+            async for event in iter_sse_events(response.iter_text()):
                 yield event
 
     # ── request payload ─────────────────────────────────────────────────────
