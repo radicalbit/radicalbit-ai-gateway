@@ -142,33 +142,68 @@ class TestOpenAIResponses:
         assert recorder.requests[0]['body'] == {'input': 'Hi', 'model': 'gpt-6-luna'}
 
 
-async def test_sse_events_without_event_lines_take_the_data_type():
-    async def lines():
-        for line in ['data: {"type":"a"}', '', 'event: b', 'data: {"type":"b"}', '']:
-            yield line
+@pytest.mark.parametrize('provider', ['openai', 'anthropic'])
+async def test_native_stream_preserves_unicode_line_separators(provider, monkeypatch):
+    text = 'first\u2028second\u2029third\x85last'
+    if provider == 'openai':
+        event = {**UPSTREAM_EVENTS[1], 'delta': text}
+        source = openai_model().astream_native_responses({'input': 'Hi'})
+    else:
+        event = {
+            'type': 'content_block_delta',
+            'index': 0,
+            'delta': {'type': 'text_delta', 'text': text},
+        }
+        model = init_chat_model('anthropic:claude-haiku-5-5', api_key='sk')
+        source = model.astream_native_messages(
+            {'messages': [{'role': 'user', 'content': 'Hi'}], 'max_tokens': 10},
+            {},
+        )
 
-    assert await _collect(iter_sse_events(lines())) == [
+    # CannedResponse normally escapes non-ASCII text on the wire.
+    payload = json.dumps(event, ensure_ascii=False)
+    wire = f'event: {event["type"]}\r\ndata: {payload}\r\n\r\n'
+    canned = CannedResponse(sse_events=[event])
+    monkeypatch.setattr(canned, 'sse_text', lambda: wire)
+    with ProviderRecorder([canned]):
+        assert await _collect(source) == [(event['type'], payload)]
+
+
+async def _chunks(*parts: str):
+    for part in parts:
+        yield part
+
+
+async def test_sse_events_without_event_lines_take_the_data_type():
+    chunks = _chunks('data: {"type":"a"}\n\n', 'event: b\ndata: {"type":"b"}\n\n')
+
+    assert await _collect(iter_sse_events(chunks)) == [
         ('a', '{"type":"a"}'),
         ('b', '{"type":"b"}'),
     ]
 
 
 async def test_sse_done_terminator_is_skipped():
-    async def lines():
-        for line in ['data: {"type":"a"}', '', 'data: [DONE]', '']:
-            yield line
+    chunks = _chunks('data: {"type":"a"}\n\ndata: [DONE]\n\n')
 
-    assert await _collect(iter_sse_events(lines())) == [('a', '{"type":"a"}')]
+    assert await _collect(iter_sse_events(chunks)) == [('a', '{"type":"a"}')]
 
 
 async def test_sse_event_without_a_closing_blank_line_is_kept():
-    async def lines():
-        for line in ['data: {"type":"a"}', '', 'event: b', 'data: {"type":"b"}']:
-            yield line
+    chunks = _chunks('data: {"type":"a"}\n\nevent: b\ndata: {"type":"b"}')
 
-    assert await _collect(iter_sse_events(lines())) == [
+    assert await _collect(iter_sse_events(chunks)) == [
         ('a', '{"type":"a"}'),
         ('b', '{"type":"b"}'),
+    ]
+
+
+@pytest.mark.parametrize('ending', ['\n', '\r', '\r\n'])
+async def test_sse_handles_split_line_endings_and_multiline_data(ending):
+    wire = ending.join(['event: a', 'data: {"value":', 'data: "x\u2028y"}', '', ''])
+
+    assert await _collect(iter_sse_events(_chunks(*wire))) == [
+        ('a', '{"value":\n"x\u2028y"}'),
     ]
 
 
